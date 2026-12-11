@@ -1,0 +1,130 @@
+from contextlib import asynccontextmanager
+import logging
+from fastapi import Depends, FastAPI, Response, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.config import get_settings
+from app.core.exceptions import register_exception_handlers
+from app.core.logging import configure_logging
+from app.core.metrics import metrics_registry
+from app.core.middleware import RequestContextMiddleware
+from app.database.redis import close_redis, get_redis, init_redis
+from app.database.session import get_db
+from app.integrations.storage import get_storage_backend
+
+settings = get_settings()
+configure_logging(settings.LOG_LEVEL)
+logger = logging.getLogger("taskflow.app")
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        redis = await init_redis()
+        await redis.ping()
+    except Exception as exc:
+        logger.warning("Redis unavailable at startup: %s", exc)
+    yield
+    await close_redis()
+
+
+def create_app() -> FastAPI:
+    cfg = get_settings()
+    app = FastAPI(
+        title=f"{cfg.APP_NAME} API",
+        version="0.1.0-foundation",
+        description="Enterprise Project & Engineering Management Platform",
+        docs_url="/docs",
+        redoc_url="/redoc",
+        openapi_url="/openapi.json",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    register_exception_handlers(app)
+
+    @app.get("/health/live", tags=["Health"], summary="Application liveness probe")
+    async def health_live() -> dict[str, str]:
+        return {"status": "alive", "service": cfg.APP_NAME, "env": cfg.APP_ENV}
+
+    @app.get("/metrics", tags=["Observability"], summary="Prometheus metrics endpoint")
+    async def metrics() -> Response:
+        return Response(
+            content=metrics_registry.render_prometheus(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
+    @app.get("/health/ready", tags=["Health"], summary="Infrastructure readiness probe")
+    async def health_ready(db: AsyncSession = Depends(get_db)) -> JSONResponse:
+        checks: dict[str, str] = {}
+        overall_ok = True
+
+        # Database connectivity check
+        try:
+            await db.execute(text("SELECT 1"))
+            checks["database"] = "ok"
+        except Exception as exc:
+            checks["database"] = f"error: {type(exc).__name__}"
+            overall_ok = False
+
+        # Redis connectivity check
+        try:
+            redis = await get_redis()
+            await redis.ping()
+            checks["redis"] = "ok"
+        except Exception as exc:
+            checks["redis"] = f"error: {type(exc).__name__}"
+            overall_ok = False
+
+        # Object Storage (MinIO / S3) connectivity check
+        try:
+            storage_ok = get_storage_backend().check_health()
+            checks["storage"] = "ok" if storage_ok else "unreachable"
+            if not storage_ok:
+                overall_ok = False
+        except Exception as exc:
+            checks["storage"] = f"error: {type(exc).__name__}"
+            overall_ok = False
+
+        return JSONResponse(
+            status_code=status.HTTP_200_OK if overall_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "ready" if overall_ok else "degraded",
+                "service": cfg.APP_NAME,
+                "env": cfg.APP_ENV,
+                "checks": checks,
+            },
+        )
+
+    @app.get(
+        f"{cfg.API_V1_PREFIX}/foundation/status",
+        tags=["Foundation"],
+        summary="Verify API v1 connectivity and capability flags",
+    )
+    async def foundation_status() -> dict:
+        return {
+            "service": cfg.APP_NAME,
+            "version": "0.1.0-foundation",
+            "env": cfg.APP_ENV,
+            "auth_modes": {
+                "local_password": True,
+                "oidc_ready": True,
+                "oidc_enabled": cfg.OIDC_ENABLED,
+                "oidc_provider": cfg.OIDC_PROVIDER_NAME,
+            },
+            "storage_backend": "s3-compatible",
+        }
+
+    return app
+
+
+app = create_app()

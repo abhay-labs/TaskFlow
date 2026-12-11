@@ -1,0 +1,40 @@
+groups:
+  - name: taskflow_core_alerts
+    rules:
+      - alert: TaskFlowBackendDown
+        expr: up{job="taskflow_backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TaskFlow FastAPI backend is unreachable"
+          description: "No healthy scrape from taskflow_backend for 1 minute."
+
+      - alert: TaskFlowHigh5xxRate
+        expr: |
+          (
+            sum(rate(taskflow_http_requests_total{status_class="5xx"}[5m]))
+            / clamp_min(sum(rate(taskflow_http_requests_total[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "TaskFlow 5xx error rate exceeds 5%"
+          description: "Inspect FastAPI JSON logs using request_id and /health/ready."
+
+      - alert: TaskFlowPostgresDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TaskFlow PostgreSQL exporter unreachable"
+
+      - alert: TaskFlowRedisDown
+        expr: up{job="redis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "TaskFlow Redis exporter unreachable"

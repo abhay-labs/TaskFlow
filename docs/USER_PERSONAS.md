@@ -1,0 +1,10 @@
+# TaskFlow — User Personas
+
+| Persona | Role in Company | Primary Goals | Key Modules Used | Pain Points Solved |
+| :--- | :--- | :--- | :--- | :--- |
+| **1. Organization Administrator ("Maya")** | VP of Engineering / IT Operations | Provision teams, enforce RBAC & tenant isolation, manage custom fields/workflows, audit security events. | Organizations, Teams, RBAC, Audit Logs, Automation, Global Admin | Eliminates shadow spreadsheets and un-audited permission changes. |
+| **2. Engineering / Product Lead ("Arjun")** | Staff Engineer / Scrum Master | Plan sprints, groom backlog, balance team workload, track burndown/velocity, unblock dependencies. | Backlog, Sprints, Boards, Reports, Automation | Replaces manual status meetings with real-time sprint health and automated handoffs. |
+| **3. Software Engineer ("Elena")** | Senior Full-Stack Developer | Pick up prioritized tasks, move cards smoothly, create subtasks, discuss implementation via `@mentions`, attach specs/logs. | Board, Issue Detail Modal, Comments, Global Search, Keyboard Shortcuts | Fast, distraction-free keyboard-driven issue updates without heavy Jira page reloads. |
+| **4. QA / Release Engineer ("Marcus")** | QA Lead / DevOps | File reproducible bugs with attachments, track `In Review` / `QA` WIP limits, verify `BLOCKS` dependencies before release. | Issues, Board Filters, Workflows, Saved Filters, Notifications | Clear traceability from bug report to resolution and release readiness. |
+| **5. Non-Engineering Stakeholder ("Priya")** | Operations / Security / People Ops Manager | Manage non-dev requests via Kanban Business Ops templates, monitor project progress and team workload. | Kanban Board, Business Ops Workflows, Project Progress Reports | Simple workflow columns and progress metrics without Scrum jargon. |
+| **6. Read-Only Observer ("Sam")** | Executive / Internal Auditor | Inspect project delivery progress, sprint reports, and activity timelines without accidental edits. | Reports, Dashboards, Activity Feed (`VIEWER` role) | Safe visibility across initiatives with zero mutation risk. |

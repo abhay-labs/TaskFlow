@@ -1,0 +1,73 @@
+from functools import lru_cache
+from typing import Literal, Optional
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env", ".env.development", "../.env", "../.env.development"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_NAME: str = "TaskFlow"
+    APP_ENV: Literal["development", "test", "production"] = "development"
+    DEBUG: bool = True
+    API_V1_PREFIX: str = "/api/v1"
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    LOG_LEVEL: str = "INFO"
+
+    # Database (separate runtime NOBYPASSRLS role vs migration/owner role)
+    DATABASE_URL: str = "postgresql+asyncpg://taskflow_app:taskflow_app_dev_password@localhost:5432/taskflow"
+    MIGRATION_DATABASE_URL: Optional[str] = None
+    DB_POOL_SIZE: int = 10
+    DB_MAX_OVERFLOW: int = 20
+
+    # Redis & Celery
+    REDIS_URL: str = "redis://localhost:6379/0"
+    CELERY_BROKER_URL: str = "redis://localhost:6379/1"
+    CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
+
+    # S3-Compatible Object Storage (MinIO / AWS S3)
+    STORAGE_ENDPOINT_URL: Optional[str] = "http://localhost:9000"
+    STORAGE_ACCESS_KEY: str = "taskflow_minio"
+    STORAGE_SECRET_KEY: str = "taskflow_minio_secret"
+    STORAGE_BUCKET: str = "taskflow-attachments"
+    STORAGE_REGION: str = "us-east-1"
+    STORAGE_SECURE: bool = False
+    MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024
+
+    # Security & JWT
+    JWT_SECRET_KEY: str = "taskflow-dev-secret-key-at-least-32-chars-long"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    COOKIE_SECURE: bool = False
+    COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+
+    # Future OIDC Configuration (Keycloak / Microsoft Entra ID / Okta)
+    OIDC_ENABLED: bool = False
+    OIDC_PROVIDER_NAME: Optional[str] = None
+    OIDC_ISSUER_URL: Optional[str] = None
+    OIDC_CLIENT_ID: Optional[str] = None
+    OIDC_CLIENT_SECRET: Optional[str] = None
+
+    # Automation Guardrails
+    AUTOMATION_MAX_DEPTH: int = 3
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @field_validator("JWT_SECRET_KEY")
+    @classmethod
+    def validate_secret_length(cls, value: str) -> str:
+        if len(value) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters")
+        return value
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

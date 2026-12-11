@@ -1,0 +1,218 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: taskflow_postgres
+    profiles: ["core"]
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-taskflow_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskflow_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-taskflow}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - taskflow_pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskflow_migrator} -d ${POSTGRES_DB:-taskflow}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: taskflow_redis
+    profiles: ["core"]
+    restart: unless-stopped
+    command: ["redis-server", "--maxmemory", "96mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - taskflow_redisdata:/data
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio:
+    image: minio/minio:latest
+    container_name: taskflow_minio
+    profiles: ["core"]
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${STORAGE_ACCESS_KEY:-taskflow_minio}
+      MINIO_ROOT_PASSWORD: ${STORAGE_SECRET_KEY:-taskflow_minio_secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - taskflow_miniodata:/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  minio_init:
+    image: minio/mc:latest
+    container_name: taskflow_minio_init
+    profiles: ["core"]
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 ${STORAGE_ACCESS_KEY:-taskflow_minio} ${STORAGE_SECRET_KEY:-taskflow_minio_secret};
+      mc mb -p local/${STORAGE_BUCKET:-taskflow-attachments} || true;
+      exit 0;
+      "
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: taskflow_backend
+    profiles: ["core"]
+    env_file:
+      - .env.development
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-taskflow_app}:${POSTGRES_APP_PASSWORD:-taskflow_app_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-taskflow_migrator}:${POSTGRES_PASSWORD:-taskflow_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      STORAGE_ENDPOINT_URL: http://minio:9000
+    ports:
+      - "8000:8000"
+    mem_limit: 384m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  celery_worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: taskflow_celery_worker
+    profiles: ["core"]
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
+    env_file:
+      - .env.development
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-taskflow_app}:${POSTGRES_APP_PASSWORD:-taskflow_app_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/1
+      CELERY_RESULT_BACKEND: redis://redis:6379/2
+      STORAGE_ENDPOINT_URL: http://minio:9000
+    mem_limit: 256m
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: taskflow_frontend
+    profiles: ["core"]
+    ports:
+      - "5173:80"
+    mem_limit: 128m
+    depends_on:
+      - backend
+
+  # Optional OIDC Identity Provider profile (separate tested milestone)
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: taskflow_keycloak
+    profiles: ["oidc"]
+    command: ["start-dev"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin_dev_password}
+      JAVA_OPTS_APPEND: "-Xms256m -Xmx512m"
+    ports:
+      - "8080:8080"
+    mem_limit: 640m
+
+  # Optional Observability profile (15-day retention + SMTP Alertmanager + Grafana)
+  prometheus:
+    image: prom/prometheus:v2.55.0
+    container_name: taskflow_prometheus
+    profiles: ["monitoring"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=15d"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - taskflow_promdata:/prometheus
+    ports:
+      - "9090:9090"
+    mem_limit: 256m
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: taskflow_alertmanager
+    profiles: ["monitoring"]
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    ports:
+      - "9093:9093"
+    mem_limit: 64m
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    container_name: taskflow_grafana
+    profiles: ["monitoring"]
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_dev_password}
+    ports:
+      - "3000:3000"
+    volumes:
+      - taskflow_grafanadata:/var/lib/grafana
+    mem_limit: 192m
+    depends_on:
+      - prometheus
+
+  postgres_exporter:
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: taskflow_pg_exporter
+    profiles: ["monitoring"]
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-taskflow_migrator}:${POSTGRES_PASSWORD:-taskflow_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}?sslmode=disable
+    mem_limit: 64m
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis_exporter:
+    image: oliver006/redis_exporter:v1.63.0
+    container_name: taskflow_redis_exporter
+    profiles: ["monitoring"]
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    mem_limit: 64m
+    depends_on:
+      redis:
+        condition: service_healthy
+
+volumes:
+  taskflow_pgdata:
+  taskflow_redisdata:
+  taskflow_miniodata:
+  taskflow_promdata:
+  taskflow_grafanadata:
