@@ -176,8 +176,8 @@ async def test_guest_invitation_isolation_internal_comments_attachments_and_expi
     exp_id = exp_inv.json()["id"]
     factory = async_sessionmaker(bind=pg_clean_db, class_=AsyncSession, expire_on_commit=False)
     async with factory() as s:
-        from app.database.session import set_rls_bypass
-        await set_rls_bypass(s, True)
+        from app.database.session import set_tenant_context
+        await set_tenant_context(s, org_id)
         await s.execute(
             update(ProjectInvitation)
             .where(ProjectInvitation.id == exp_id)

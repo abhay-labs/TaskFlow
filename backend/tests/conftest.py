@@ -23,6 +23,10 @@ TEST_PG_APP_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+asyncpg://taskflow_app:taskflow_app_dev_password@localhost:5432/taskflow_test",
 )
+TEST_PG_SUPERADMIN_URL = os.environ.get(
+    "TEST_SUPERADMIN_DATABASE_URL",
+    "postgresql+asyncpg://taskflow_superadmin:taskflow_superadmin_dev_password@localhost:5432/taskflow_test",
+)
 TEST_PG_ADMIN_URL = os.environ.get(
     "TEST_ADMIN_DATABASE_URL",
     "postgresql+asyncpg://taskflow:taskflow_dev_password@localhost:5432/taskflow_test",
@@ -82,8 +86,12 @@ async def real_redis():
 
 
 @pytest_asyncio.fixture
-async def pg_clean_db() -> AsyncGenerator[AsyncEngine, None]:
+async def pg_clean_db(monkeypatch) -> AsyncGenerator[AsyncEngine, None]:
     """Provides a clean real PostgreSQL test DB (taskflow_test) and disposes cleanly."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("SUPERADMIN_DATABASE_URL", TEST_PG_SUPERADMIN_URL)
+    get_settings.cache_clear()
     admin_engine = create_async_engine(TEST_PG_ADMIN_URL, pool_size=2, max_overflow=0)
     app_engine = create_async_engine(TEST_PG_APP_URL, pool_size=3, max_overflow=0)
 
@@ -104,6 +112,7 @@ async def pg_clean_db() -> AsyncGenerator[AsyncEngine, None]:
         await _truncate()
         await app_engine.dispose()
         await admin_engine.dispose()
+        get_settings.cache_clear()
 
 
 @pytest_asyncio.fixture

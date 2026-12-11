@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 import uuid
 from fastapi import Request
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
@@ -14,7 +14,7 @@ from app.core.permissions import (
     get_org_permissions_for_role,
 )
 from app.core.security import generate_opaque_token, hash_token
-from app.database.session import set_rls_bypass, set_tenant_context
+from app.database.session import set_tenant_context, superadmin_session_scope
 from app.modules.auth.models import User
 from app.modules.auth.repository import AuthRepository
 from app.modules.notifications.audit import record_audit_event
@@ -60,14 +60,16 @@ class OrganizationService:
         if not actor.is_superadmin:
             raise ForbiddenError("Only Super Admins can create organizations")
 
-        # Check global slug uniqueness across tenants
-        await set_rls_bypass(self.db, True)
-        try:
-            existing = await self.repo.get_by_slug(payload.slug)
-            if existing is not None:
-                raise ConflictError("Organization slug is already in use", code="slug_exists")
-        finally:
-            await set_rls_bypass(self.db, False)
+        # Check global slug uniqueness via dedicated audited Super Admin DB role (taskflow_superadmin)
+        async with superadmin_session_scope() as sa_db:
+            slug_taken = (
+                await sa_db.execute(
+                    text("SELECT public.tf_sa_org_slug_exists(:slug)"),
+                    {"slug": payload.slug.strip().lower()},
+                )
+            ).scalar_one()
+        if slug_taken:
+            raise ConflictError("Organization slug is already in use", code="slug_exists")
 
         owner_id = payload.owner_user_id or actor.id
         owner_user = await self.auth_repo.get_user_by_id(owner_id)
@@ -116,62 +118,67 @@ class OrganizationService:
         return out
 
     async def list_organizations_for_user(self, user: User) -> list[OrganizationRead]:
-        await set_rls_bypass(self.db, True)
-        try:
-            if user.is_superadmin:
-                orgs = list(
-                    (
-                        await self.db.execute(
-                            select(Organization)
-                            .where(Organization.deleted_at.is_(None))
-                            .order_by(Organization.name.asc())
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                memberships = list(
-                    (
-                        await self.db.execute(
-                            select(OrganizationMembership).where(
-                                OrganizationMembership.user_id == user.id,
-                                OrganizationMembership.status == "ACTIVE",
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                role_by_org = {m.organization_id: m.role for m in memberships}
-                results = []
-                for org in orgs:
-                    item = OrganizationRead.model_validate(org)
-                    item.my_role = role_by_org.get(org.id, "SUPER_ADMIN")
-                    results.append(item)
-                return results
-
-            stmt = (
-                select(Organization, OrganizationMembership.role)
-                .join(
-                    OrganizationMembership,
-                    OrganizationMembership.organization_id == Organization.id,
-                )
-                .where(
-                    Organization.deleted_at.is_(None),
-                    OrganizationMembership.user_id == user.id,
-                    OrganizationMembership.status == "ACTIVE",
-                )
-                .order_by(Organization.name.asc())
+        mem_rows = (
+            await self.db.execute(
+                text(
+                    "SELECT organization_id, organization_name, organization_slug, "
+                    "organization_status, org_description, created_by_id, org_created_at, "
+                    "org_updated_at, role "
+                    "FROM public.tf_list_user_memberships(CAST(:uid AS uuid))"
+                ),
+                {"uid": str(user.id)},
             )
-            rows = (await self.db.execute(stmt)).all()
-            results = []
-            for org, role in rows:
-                item = OrganizationRead.model_validate(org)
-                item.my_role = role
-                results.append(item)
-            return results
-        finally:
-            await set_rls_bypass(self.db, False)
+        ).mappings().all()
+
+        if user.is_superadmin:
+            role_by_org = {r["organization_id"]: r["role"] for r in mem_rows}
+            await record_audit_event(
+                self.db,
+                action="SUPERADMIN_ORG_DIRECTORY_READ",
+                resource_type="organization",
+                actor_id=user.id,
+                organization_id=None,
+            )
+            await self.db.commit()
+
+            async with superadmin_session_scope() as sa_db:
+                org_rows = (
+                    await sa_db.execute(
+                        text(
+                            "SELECT id, name, slug, description, status, created_by_id, "
+                            "created_at, updated_at FROM public.tf_sa_list_all_organizations()"
+                        )
+                    )
+                ).mappings().all()
+            return [
+                OrganizationRead(
+                    id=r["id"],
+                    name=r["name"],
+                    slug=r["slug"],
+                    description=r["description"],
+                    status=r["status"],
+                    created_by_id=r["created_by_id"],
+                    created_at=r["created_at"],
+                    updated_at=r["updated_at"],
+                    my_role=role_by_org.get(r["id"], "SUPER_ADMIN"),
+                )
+                for r in org_rows
+            ]
+
+        return [
+            OrganizationRead(
+                id=r["organization_id"],
+                name=r["organization_name"],
+                slug=r["organization_slug"],
+                description=r["org_description"],
+                status=r["organization_status"],
+                created_by_id=r["created_by_id"],
+                created_at=r["org_created_at"],
+                updated_at=r["org_updated_at"],
+                my_role=r["role"],
+            )
+            for r in mem_rows
+        ]
 
     async def update_organization(
         self,
@@ -557,93 +564,100 @@ class OrganizationService:
         raw_token: str,
         request: Optional[Request] = None,
     ) -> AcceptOrgInviteResponse:
-        await set_rls_bypass(self.db, True)
-        try:
-            inv = await self.repo.get_invitation_by_token_hash(hash_token(raw_token))
-            if inv is None:
-                raise NotFoundError("Invitation not found", code="invitation_not_found")
-
-            if inv.revoked_at is not None:
-                raise AppError("Invitation has been revoked", code="invitation_revoked")
-            if inv.accepted_at is not None:
-                raise AppError("Invitation has already been accepted", code="invitation_already_used")
-
-            now = datetime.now(timezone.utc)
-            expires_at = (
-                inv.expires_at
-                if inv.expires_at.tzinfo
-                else inv.expires_at.replace(tzinfo=timezone.utc)
+        inv_meta = (
+            await self.db.execute(
+                text(
+                    "SELECT invitation_id, organization_id, email, role, team_id, expires_at, "
+                    "accepted_at, revoked_at, org_name, org_status "
+                    "FROM public.tf_lookup_org_invite_by_token_hash(:token_hash)"
+                ),
+                {"token_hash": hash_token(raw_token)},
             )
-            if expires_at <= now:
-                raise AppError("Invitation has expired", code="invitation_expired")
+        ).mappings().first()
+        if inv_meta is None:
+            raise NotFoundError("Invitation not found", code="invitation_not_found")
 
-            if actor.email.strip().lower() != inv.email.strip().lower():
-                raise ForbiddenError(
-                    "This invitation was issued for a different email address",
-                    code="invitation_email_mismatch",
-                )
+        if inv_meta["revoked_at"] is not None:
+            raise AppError("Invitation has been revoked", code="invitation_revoked")
+        if inv_meta["accepted_at"] is not None:
+            raise AppError("Invitation has already been accepted", code="invitation_already_used")
 
-            org = await self.repo.get_by_id(inv.organization_id)
-            if org is None or org.status != "ACTIVE":
-                raise ForbiddenError("Organization is unavailable or suspended")
+        now = datetime.now(timezone.utc)
+        raw_exp = inv_meta["expires_at"]
+        expires_at = raw_exp if raw_exp.tzinfo else raw_exp.replace(tzinfo=timezone.utc)
+        if expires_at <= now:
+            raise AppError("Invitation has expired", code="invitation_expired")
 
-            # Bind strictly to invited organization before mutating tenant rows
-            await set_tenant_context(self.db, inv.organization_id)
+        if actor.email.strip().lower() != inv_meta["email"].strip().lower():
+            raise ForbiddenError(
+                "This invitation was issued for a different email address",
+                code="invitation_email_mismatch",
+            )
 
-            existing = await self.repo.get_membership(inv.organization_id, actor.id)
-            if existing is None:
-                membership = OrganizationMembership(
-                    organization_id=inv.organization_id,
+        if inv_meta["org_status"] != "ACTIVE":
+            raise ForbiddenError("Organization is unavailable or suspended")
+
+        # Bind strictly to invited organization via SET LOCAL before mutating tenant rows
+        org_id = inv_meta["organization_id"]
+        await set_tenant_context(self.db, org_id)
+
+        inv = await self.repo.get_invitation_by_id(org_id, inv_meta["invitation_id"])
+        if inv is None:
+            raise NotFoundError("Invitation not found", code="invitation_not_found")
+
+        existing = await self.repo.get_membership(org_id, actor.id)
+        if existing is None:
+            self.db.add(
+                OrganizationMembership(
+                    organization_id=org_id,
                     user_id=actor.id,
                     role=inv.role,
                     status="ACTIVE",
                 )
-                self.db.add(membership)
-            else:
-                if existing.status == "SUSPENDED":
-                    existing.status = "ACTIVE"
-                if ORG_ROLE_LEVEL_MAP[inv.role] > ORG_ROLE_LEVEL_MAP.get(existing.role, OrgRoleLevel.GUEST):
-                    existing.role = inv.role
-
-            if inv.team_id is not None and inv.role != "GUEST":
-                existing_tm = (
-                    await self.db.execute(
-                        select(TeamMember).where(
-                            TeamMember.team_id == inv.team_id,
-                            TeamMember.user_id == actor.id,
-                        )
-                    )
-                ).scalar_one_or_none()
-                if existing_tm is None:
-                    self.db.add(
-                        TeamMember(
-                            organization_id=inv.organization_id,
-                            team_id=inv.team_id,
-                            user_id=actor.id,
-                            role="MEMBER",
-                        )
-                    )
-
-            inv.accepted_at = now
-            await record_audit_event(
-                self.db,
-                action="ORG_INVITATION_ACCEPTED",
-                resource_type="organization_invitation",
-                resource_id=str(inv.id),
-                organization_id=inv.organization_id,
-                actor_id=actor.id,
-                request=request,
-                metadata={"role": inv.role},
             )
-            await self.db.commit()
-            return AcceptOrgInviteResponse(
-                message="Organization invitation accepted",
-                organization_id=org.id,
-                organization_name=org.name,
-                role=inv.role,
-            )
-        finally:
-            await set_rls_bypass(self.db, False)
+        else:
+            if existing.status == "SUSPENDED":
+                existing.status = "ACTIVE"
+            if ORG_ROLE_LEVEL_MAP[inv.role] > ORG_ROLE_LEVEL_MAP.get(existing.role, OrgRoleLevel.GUEST):
+                existing.role = inv.role
+
+        if inv.team_id is not None and inv.role != "GUEST":
+            existing_tm = (
+                await self.db.execute(
+                    select(TeamMember).where(
+                        TeamMember.team_id == inv.team_id,
+                        TeamMember.user_id == actor.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_tm is None:
+                self.db.add(
+                    TeamMember(
+                        organization_id=org_id,
+                        team_id=inv.team_id,
+                        user_id=actor.id,
+                        role="MEMBER",
+                    )
+                )
+
+        inv.accepted_at = now
+        await record_audit_event(
+            self.db,
+            action="ORG_INVITATION_ACCEPTED",
+            resource_type="organization_invitation",
+            resource_id=str(inv.id),
+            organization_id=org_id,
+            actor_id=actor.id,
+            request=request,
+            metadata={"role": inv.role},
+        )
+        await self.db.commit()
+        return AcceptOrgInviteResponse(
+            message="Organization invitation accepted",
+            organization_id=org_id,
+            organization_name=inv_meta["org_name"],
+            role=inv.role,
+        )
 
     def get_permissions_summary(self, ctx: OrganizationContext) -> OrganizationPermissionsResponse:
         if ctx.membership is not None:

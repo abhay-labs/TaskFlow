@@ -45,6 +45,44 @@ async def record_audit_event(
     ua = request.headers.get("user-agent", "")[:255] if request else None
     cleaned_meta = redact_sensitive(metadata or {})
 
+    dialect_name = db.bind.dialect.name if db.bind else ""
+    if organization_id is None and dialect_name == "postgresql":
+        import json
+        from sqlalchemy import text
+
+        await db.flush()
+        new_id = (
+            await db.execute(
+                text(
+                    "SELECT public.tf_insert_global_audit_event("
+                    "CAST(:actor_id AS uuid), :action, :resource_type, :resource_id, "
+                    ":outcome, :ip_address, :user_agent, CAST(:metadata_json AS jsonb))"
+                ),
+                {
+                    "actor_id": str(actor_id) if actor_id is not None else None,
+                    "action": action,
+                    "resource_type": resource_type,
+                    "resource_id": str(resource_id) if resource_id is not None else None,
+                    "outcome": outcome,
+                    "ip_address": ip_addr,
+                    "user_agent": ua,
+                    "metadata_json": json.dumps(cleaned_meta, default=str),
+                },
+            )
+        ).scalar_one()
+        return AuditEvent(
+            id=new_id,
+            organization_id=None,
+            actor_id=actor_id,
+            action=action,
+            resource_type=resource_type,
+            resource_id=str(resource_id) if resource_id is not None else None,
+            outcome=outcome,
+            ip_address=ip_addr,
+            user_agent=ua,
+            metadata_json=cleaned_meta,
+        )
+
     evt = AuditEvent(
         organization_id=organization_id,
         actor_id=actor_id,
@@ -57,15 +95,7 @@ async def record_audit_event(
         metadata_json=cleaned_meta,
     )
     db.add(evt)
-    dialect_name = db.bind.dialect.name if db.bind else ""
-    if organization_id is None and dialect_name == "postgresql":
-        from sqlalchemy import text
-
-        await db.execute(text("SELECT set_config('app.allow_global_audit_insert', 'on', true)"))
-        await db.flush()
-        await db.execute(text("SELECT set_config('app.allow_global_audit_insert', '', true)"))
-    else:
-        await db.flush()
+    await db.flush()
     return evt
 
 

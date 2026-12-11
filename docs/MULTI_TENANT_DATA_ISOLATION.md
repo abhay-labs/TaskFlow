@@ -1,46 +1,47 @@
-# TaskFlow — Multi-Tenant Data Isolation Strategy (PostgreSQL RLS + App Scoping)
+# TaskFlow — Multi-Tenant Data Isolation Strategy (PostgreSQL RLS + Least-Privilege Routines)
 
 ## 1. Defense-in-Depth Architecture
-TaskFlow enforces tenant isolation at both the **Application Layer** (FastAPI dependencies `require_org_access` / `require_project_access` + explicit `WHERE organization_id = :org_id` in repositories) and the **Database Layer** (**PostgreSQL Row-Level Security**).
+TaskFlow enforces tenant isolation at both the **Application Layer** (FastAPI dependencies `require_org_access` / `require_project_access` + explicit `WHERE organization_id = :org_id` in repositories) and the **Database Layer** (**PostgreSQL Row-Level Security** with zero custom-GUC bypasses).
 
-## 2. PostgreSQL RLS Implementation Rules
-1. **Dedicated Runtime Role (`NOBYPASSRLS`):**
-   - Migrations and DDL run under `taskflow` / `taskflow_migrator` (table owner).
-   - FastAPI and Celery workers connect as `taskflow_app` created with `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`.
-   - All 10 tenant-scoped tables enable **`ENABLE ROW LEVEL SECURITY`** AND **`FORCE ROW LEVEL SECURITY`** (`organizations`, `organization_settings`, `organization_memberships`, `organization_invitations`, `teams`, `team_members`, `projects`, `project_memberships`, `project_invitations`, `audit_events`).
-2. **Fail-Closed Transaction-Scoped Context (`SET LOCAL`):**
-   - Never use session-level `SET` on pooled connections.
-   - Inside every tenant-scoped DB transaction (`set_tenant_context` in `app/database/session.py`), execute:
-     ```sql
-     SELECT set_config('app.rls_bypass', '', true);
-     SELECT set_config('app.current_org_id', :org_id, true);
-     ```
-     (`is_local = true` equals `SET LOCAL`, automatically resetting on `COMMIT`/`ROLLBACK`.)
-   - Policy definition implemented in `0002_stage2_identity_orgs_teams_rls.py`:
+## 2. Database Role Separation & Non-GUC RLS Enforcement (Migration `0003_stage2_rls_hardening`)
+1. **Role Separation (No Superuser in Runtime Requests):**
+   - `taskflow` (Migration/DDL owner): Owns schema and migrations (`MIGRATION_DATABASE_URL`); `NOSUPERUSER BYPASSRLS`. Never used by runtime application requests or Celery workers.
+   - `taskflow_app` (Ordinary runtime & Celery role): `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` (`DATABASE_URL`). Subject to strict `FORCE ROW LEVEL SECURITY` on all 10 tenant tables and denied access to Super Admin routines.
+   - `taskflow_superadmin` (Dedicated Super Admin app role): `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS` (`SUPERADMIN_DATABASE_URL` via isolated `NullPool` sessions). Holds **no** direct table `SELECT`/`INSERT`/`UPDATE`/`DELETE` grants on tenant tables and may execute **only** audited `tf_sa_*` Super Admin routines after application-layer `user.is_superadmin` authorization.
+   - `taskflow_rls_fn` (Internal routine definer): `NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS`. Cannot establish client connections; owns strictly parameterized `SECURITY DEFINER` routines with pinned `SET search_path = pg_catalog, public`.
+
+2. **Strict Fail-Closed Tenant Context (`SET LOCAL app.current_org_id`):**
+   - Custom GUC bypasses (`app.rls_bypass`, `app.allow_global_audit_insert`) and `set_rls_bypass()` were **eliminated completely** because custom placeholder GUCs (`app.*`) are `USERSET` by any database role (including `NOBYPASSRLS` roles).
+   - Policy definition on all 10 tenant tables (`0003_stage2_rls_hardening.py`):
      ```sql
      CREATE POLICY tenant_isolation ON <table>
-     USING (
-       current_setting('app.rls_bypass', true) = 'on'
-       OR organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
-     )
-     WITH CHECK (
-       current_setting('app.rls_bypass', true) = 'on'
-       OR organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid
-     );
+     USING (organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid)
+     WITH CHECK (organization_id = NULLIF(current_setting('app.current_org_id', true), '')::uuid);
      ```
-     *(Using `NULLIF(..., '')::uuid` directly avoids PostgreSQL eager cast errors on empty strings during `OR` planning; `audit_events` permits global system auth inserts with `organization_id IS NULL` only when `app.allow_global_audit_insert = 'on'`, while `REVOKE UPDATE, DELETE ON audit_events FROM taskflow_app` makes audit logs append-only.)*
-   - **Fail-Closed Guarantee:** If `app.current_org_id` is unset, empty, or invalid UUID, queries return zero rows on `SELECT` and fail `WITH CHECK` on `INSERT`/`UPDATE`/`DELETE`.
-3. **Connection Pool Reuse Safety:**
-   - Every async SQLAlchemy session exits its transaction cleanly (`commit`/`rollback`) and `get_db()` executes `clear_tenant_context(session)` (`SET LOCAL` empty strings), guaranteeing `app.current_org_id` never leaks to the next pooled request. Tenant DTOs/refreshes run before `commit()` so no post-commit `SELECT` happens without `SET LOCAL`.
-   - Verified via `test_postgres_rls_connection_pool_reuse_and_superadmin_bypass` on real PostgreSQL `taskflow_test` (`pool_size=1, max_overflow=0`, identical `pg_backend_pid()` across Org A -> unset -> Org B).
-4. **Celery Workers & Administrative Operations:**
-   - **Celery Tasks:** Implemented in `app/workers/tasks.py` (`execute_tenant_org_digest` / `tenant_org_digest_task`), binding `set_tenant_context(session, org_id)` under `taskflow_app` (`NOBYPASSRLS`) and clearing context in `finally`.
-   - **Super Admin / Cross-Org Operations:** Handled via `set_rls_bypass(db, True)` (`app.rls_bypass = 'on'`) strictly inside audited cross-org methods (`list_organizations_for_user`, `list_user_memberships`, `accept_invitation`, etc.) and cleared immediately afterward.
+     *(On `organizations`, matched against `id`.)*
+   - **Fail-Closed Guarantee:** Calling `SET LOCAL app.rls_bypass = 'on'` has **zero effect**. Unset, empty, or invalid `app.current_org_id` returns zero rows on `SELECT` and rejects writes under `WITH CHECK`. `audit_events` further revokes `UPDATE, DELETE` from `taskflow_app`.
 
-## 3. Tables Exempt from `organization_id` RLS (Explicit Justification)
+3. **Narrow `SECURITY DEFINER` Bootstrap & Privileged Routines:**
+   - **Callable by `taskflow_app` (narrowly scoped, no arbitrary tenant reads):**
+     - `tf_insert_global_audit_event(...)`: Inserts system/auth `audit_events` strictly with `organization_id = NULL`.
+     - `tf_list_user_memberships(p_user_id)`: Returns active org memberships solely for `p_user_id`.
+     - `tf_list_user_projects(p_user_id)`: Returns explicitly assigned projects solely for `p_user_id`.
+     - `tf_lookup_org_invite_by_token_hash(p_token_hash)` / `tf_lookup_project_invite_by_token_hash(p_token_hash)`: Exact 64-char SHA-256 `token_hash` equality lookup; all subsequent writes bind `SET LOCAL app.current_org_id` under normal RLS.
+   - **Callable ONLY by `taskflow_superadmin` (explicit `REVOKE ALL` from `PUBLIC` and `taskflow_app`):**
+     - `tf_sa_org_slug_exists(p_slug)`: Returns boolean slug availability prior to organization creation.
+     - `tf_sa_list_all_organizations()`: Returns top-level organization metadata after recording `SUPERADMIN_ORG_DIRECTORY_READ`.
+
+4. **Connection Pool & Celery Safety:**
+   - `taskflow_app` pooled sessions exit transactions cleanly via `commit`/`rollback` + `clear_tenant_context(session)`, guaranteeing zero cross-request context retention.
+   - `superadmin_session_scope()` uses `NullPool` under `taskflow_superadmin`, never sharing physical connections with the `taskflow_app` pool.
+   - Celery tasks (`execute_tenant_org_digest`) use `taskflow_app` (`NullPool`) with explicit `set_tenant_context(session, org_id)`.
+
+## 3. Chosen Design Limitations & Mitigations
+- **Targeted `user_id` Bootstrap Lookups:** `tf_list_user_memberships(p_user_id)` and `tf_list_user_projects(p_user_id)` are callable by `taskflow_app`; if an SQL injection allowed calling those functions with another UUID, only org/project membership metadata (never teams, issues, audit logs, or directory tables) would be returned. Mitigated by parameterized SQLAlchemy queries and JWT `current_user.id` binding.
+- **Process-Level Credential Boundary:** Separating `taskflow_superadmin` into `SUPERADMIN_DATABASE_URL` protects against SQL/ORM/session bugs on `DATABASE_URL`, though in a monolithic process that holds both URLs in memory, host-level arbitrary code execution would still possess both secrets. Can be isolated further into a separate admin service if required later.
+
+## 4. Tables Exempt from `organization_id` RLS
 | Table | Isolation Mechanism | Justification |
 | :--- | :--- | :--- |
 | `system_foundation_markers` | Foundation metadata only | Global schema bootstrap marker; holds zero tenant or user data. |
-| `users`, `user_sessions`, `password_reset_tokens` | Scoped by `user_id` (`get_current_user` / email) | A user may belong to multiple organizations; login/refresh happens before choosing an organization context. |
-| `organizations` | RLS on `id` (`org_tenant_isolation`) + `Membership` join | Accessible when `app.current_org_id = id` or explicit `app.rls_bypass = 'on'` during Super Admin org management / user org listing. |
-| `organization_invitations`, `project_invitations` | RLS on `organization_id` + token-hash lookup under scoped `set_rls_bypass` | Invitee is not yet a member of the target organization when previewing/accepting an invitation token; email matching and single-use `accepted_at` prevent misuse. |
+| `users`, `user_sessions`, `password_reset_tokens` | Scoped by authenticated `user_id` / email | Authentication, session verification, and password resets occur prior to organization selection. |

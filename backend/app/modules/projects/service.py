@@ -2,13 +2,13 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 import uuid
 from fastapi import Request
-from sqlalchemy import desc, select
+from sqlalchemy import desc, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.core.security import generate_opaque_token, hash_password, hash_token
-from app.database.session import set_rls_bypass, set_tenant_context
+from app.database.session import set_tenant_context
 from app.modules.auth.models import User
 from app.modules.auth.repository import AuthRepository
 from app.modules.auth.service import AuthService
@@ -138,50 +138,37 @@ class ProjectFoundationService:
         return results
 
     async def list_my_assigned_projects(self, user: User) -> list[AssignedProjectRead]:
-        await set_rls_bypass(self.db, True)
-        try:
-            stmt = (
-                select(Project, ProjectMembership.role, Organization, OrganizationMembership.role)
-                .join(ProjectMembership, ProjectMembership.project_id == Project.id)
-                .join(Organization, Organization.id == Project.organization_id)
-                .join(
-                    OrganizationMembership,
-                    (OrganizationMembership.organization_id == Organization.id)
-                    & (OrganizationMembership.user_id == user.id),
-                )
-                .where(
-                    ProjectMembership.user_id == user.id,
-                    Project.deleted_at.is_(None),
-                    Organization.deleted_at.is_(None),
-                    Organization.status == "ACTIVE",
-                    OrganizationMembership.status == "ACTIVE",
-                )
-                .order_by(Organization.name.asc(), Project.key.asc())
+        rows = (
+            await self.db.execute(
+                text(
+                    "SELECT project_id, organization_id, key, name, description, is_archived, "
+                    "created_at, updated_at, project_role, organization_name, organization_slug, org_role "
+                    "FROM public.tf_list_user_projects(CAST(:uid AS uuid))"
+                ),
+                {"uid": str(user.id)},
             )
-            rows = (await self.db.execute(stmt)).all()
-            out = []
-            for proj, proj_role, org, org_role in rows:
-                eff_role = "GUEST" if org_role == "GUEST" else proj_role
-                out.append(
-                    AssignedProjectRead(
-                        id=proj.id,
-                        organization_id=proj.organization_id,
-                        key=proj.key,
-                        name=proj.name,
-                        description=proj.description,
-                        is_archived=proj.is_archived,
-                        created_at=proj.created_at,
-                        updated_at=proj.updated_at,
-                        my_project_role=eff_role,
-                        my_permissions=get_effective_project_permissions(eff_role),
-                        organization_name=org.name,
-                        organization_slug=org.slug,
-                        org_role=org_role,
-                    )
+        ).mappings().all()
+        out = []
+        for row in rows:
+            eff_role = "GUEST" if row["org_role"] == "GUEST" else row["project_role"]
+            out.append(
+                AssignedProjectRead(
+                    id=row["project_id"],
+                    organization_id=row["organization_id"],
+                    key=row["key"],
+                    name=row["name"],
+                    description=row["description"],
+                    is_archived=row["is_archived"],
+                    created_at=row["created_at"],
+                    updated_at=row["updated_at"],
+                    my_project_role=eff_role,
+                    my_permissions=get_effective_project_permissions(eff_role),
+                    organization_name=row["organization_name"],
+                    organization_slug=row["organization_slug"],
+                    org_role=row["org_role"],
                 )
-            return out
-        finally:
-            await set_rls_bypass(self.db, False)
+            )
+        return out
 
     async def list_members(self, pctx: ProjectContext) -> list[ProjectMemberRead]:
         stmt = (
@@ -449,33 +436,24 @@ class ProjectFoundationService:
         await self.db.commit()
 
     async def preview_invitation(self, raw_token: str) -> ProjectInvitePreviewResponse:
-        await set_rls_bypass(self.db, True)
-        try:
-            inv = await self._load_invitation_raw(raw_token)
-            proj = (
-                await self.db.execute(select(Project).where(Project.id == inv.project_id))
-            ).scalar_one()
-            org = (
-                await self.db.execute(select(Organization).where(Organization.id == inv.organization_id))
-            ).scalar_one()
-            existing_user = await self.auth_repo.get_user_by_email(inv.email)
-            now = datetime.now(timezone.utc)
-            exp = inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)
-            return ProjectInvitePreviewResponse(
-                project_id=proj.id,
-                project_name=proj.name,
-                project_key=proj.key,
-                organization_id=org.id,
-                organization_name=org.name,
-                invited_email=inv.email,
-                role=inv.role,
-                account_exists=existing_user is not None,
-                expired=exp <= now,
-                already_accepted=inv.accepted_at is not None,
-                revoked=inv.revoked_at is not None,
-            )
-        finally:
-            await set_rls_bypass(self.db, False)
+        meta = await self._load_invitation_meta(raw_token)
+        existing_user = await self.auth_repo.get_user_by_email(meta["email"])
+        now = datetime.now(timezone.utc)
+        raw_exp = meta["expires_at"]
+        exp = raw_exp if raw_exp.tzinfo else raw_exp.replace(tzinfo=timezone.utc)
+        return ProjectInvitePreviewResponse(
+            project_id=meta["project_id"],
+            project_name=meta["project_name"],
+            project_key=meta["project_key"],
+            organization_id=meta["organization_id"],
+            organization_name=meta["org_name"],
+            invited_email=meta["email"],
+            role=meta["role"],
+            account_exists=existing_user is not None,
+            expired=exp <= now,
+            already_accepted=meta["accepted_at"] is not None,
+            revoked=meta["revoked_at"] is not None,
+        )
 
     async def accept_invitation_existing_user(
         self,
@@ -483,21 +461,25 @@ class ProjectFoundationService:
         raw_token: str,
         request: Optional[Request] = None,
     ) -> ProjectInviteAcceptResponse:
-        await set_rls_bypass(self.db, True)
-        try:
-            inv, proj, org = await self._validate_consumable_invitation(raw_token)
-            if actor.email.strip().lower() != inv.email.strip().lower():
-                raise ForbiddenError(
-                    "Invitation email does not match the authenticated account",
-                    code="invitation_email_mismatch",
-                )
+        meta = await self._validate_consumable_invitation_meta(raw_token)
+        if actor.email.strip().lower() != meta["email"].strip().lower():
+            raise ForbiddenError(
+                "Invitation email does not match the authenticated account",
+                code="invitation_email_mismatch",
+            )
 
-            await set_tenant_context(self.db, org.id)
-            resp = await self._link_user_to_invited_project(actor, inv, proj, request=request)
-            await self.db.commit()
-            return resp
-        finally:
-            await set_rls_bypass(self.db, False)
+        await set_tenant_context(self.db, meta["organization_id"])
+        inv = (
+            await self.db.execute(
+                select(ProjectInvitation).where(ProjectInvitation.id == meta["invitation_id"])
+            )
+        ).scalar_one()
+        proj = (
+            await self.db.execute(select(Project).where(Project.id == meta["project_id"]))
+        ).scalar_one()
+        resp = await self._link_user_to_invited_project(actor, inv, proj, request=request)
+        await self.db.commit()
+        return resp
 
     async def accept_invitation_and_register(
         self,
@@ -505,85 +487,78 @@ class ProjectFoundationService:
         payload: ProjectInviteAcceptRegisterRequest,
         request: Optional[Request] = None,
     ) -> tuple[User, str, str, ProjectInviteAcceptResponse]:
-        await set_rls_bypass(self.db, True)
-        try:
-            inv, proj, org = await self._validate_consumable_invitation(raw_token)
-            existing_user = await self.auth_repo.get_user_by_email(inv.email)
-            if existing_user is not None:
-                raise ConflictError(
-                    "An account already exists for this email; please sign in to accept the invitation",
-                    code="email_exists",
-                )
-
-            user = await self.auth_repo.create_user(
-                email=inv.email,
-                full_name=payload.full_name,
-                password_hash=hash_password(payload.password),
-                job_title=payload.job_title,
-            )
-            auth_service = AuthService(self.db)
-            access_token, refresh_token, session_row = await auth_service._issue_session_tokens(
-                user, request
+        meta = await self._validate_consumable_invitation_meta(raw_token)
+        existing_user = await self.auth_repo.get_user_by_email(meta["email"])
+        if existing_user is not None:
+            raise ConflictError(
+                "An account already exists for this email; please sign in to accept the invitation",
+                code="email_exists",
             )
 
-            await set_tenant_context(self.db, org.id)
-            resp = await self._link_user_to_invited_project(user, inv, proj, request=request)
-            await record_audit_event(
-                self.db,
-                action="GUEST_ACCOUNT_REGISTERED",
-                resource_type="user",
-                resource_id=str(user.id),
-                organization_id=org.id,
-                actor_id=user.id,
-                request=request,
-                metadata={"session_id": str(session_row.id)},
-            )
-            await self.db.commit()
-            await self.db.refresh(user)
-            return user, access_token, refresh_token, resp
-        finally:
-            await set_rls_bypass(self.db, False)
+        user = await self.auth_repo.create_user(
+            email=meta["email"],
+            full_name=payload.full_name,
+            password_hash=hash_password(payload.password),
+            job_title=payload.job_title,
+        )
+        auth_service = AuthService(self.db)
+        access_token, refresh_token, session_row = await auth_service._issue_session_tokens(
+            user, request
+        )
 
-    async def _load_invitation_raw(self, raw_token: str) -> ProjectInvitation:
+        await set_tenant_context(self.db, meta["organization_id"])
         inv = (
             await self.db.execute(
-                select(ProjectInvitation).where(
-                    ProjectInvitation.token_hash == hash_token(raw_token)
-                )
+                select(ProjectInvitation).where(ProjectInvitation.id == meta["invitation_id"])
             )
-        ).scalar_one_or_none()
-        if inv is None:
-            raise NotFoundError("Project invitation not found", code="invitation_not_found")
-        return inv
+        ).scalar_one()
+        proj = (
+            await self.db.execute(select(Project).where(Project.id == meta["project_id"]))
+        ).scalar_one()
+        resp = await self._link_user_to_invited_project(user, inv, proj, request=request)
+        await record_audit_event(
+            self.db,
+            action="GUEST_ACCOUNT_REGISTERED",
+            resource_type="user",
+            resource_id=str(user.id),
+            organization_id=meta["organization_id"],
+            actor_id=user.id,
+            request=request,
+            metadata={"session_id": str(session_row.id)},
+        )
+        await self.db.flush()
+        await self.db.commit()
+        return user, access_token, refresh_token, resp
 
-    async def _validate_consumable_invitation(
-        self, raw_token: str
-    ) -> tuple[ProjectInvitation, Project, Organization]:
-        inv = await self._load_invitation_raw(raw_token)
-        if inv.revoked_at is not None:
+    async def _load_invitation_meta(self, raw_token: str) -> dict:
+        row = (
+            await self.db.execute(
+                text(
+                    "SELECT invitation_id, organization_id, project_id, email, role, "
+                    "expires_at, accepted_at, revoked_at, project_name, project_key, org_name, org_status "
+                    "FROM public.tf_lookup_project_invite_by_token_hash(:token_hash)"
+                ),
+                {"token_hash": hash_token(raw_token)},
+            )
+        ).mappings().first()
+        if row is None:
+            raise NotFoundError("Project invitation not found", code="invitation_not_found")
+        return dict(row)
+
+    async def _validate_consumable_invitation_meta(self, raw_token: str) -> dict:
+        meta = await self._load_invitation_meta(raw_token)
+        if meta["revoked_at"] is not None:
             raise AppError("Invitation has been revoked", code="invitation_revoked")
-        if inv.accepted_at is not None:
+        if meta["accepted_at"] is not None:
             raise AppError("Invitation has already been accepted", code="invitation_already_used")
         now = datetime.now(timezone.utc)
-        exp = inv.expires_at if inv.expires_at.tzinfo else inv.expires_at.replace(tzinfo=timezone.utc)
+        raw_exp = meta["expires_at"]
+        exp = raw_exp if raw_exp.tzinfo else raw_exp.replace(tzinfo=timezone.utc)
         if exp <= now:
             raise AppError("Invitation has expired", code="invitation_expired")
-
-        proj = (
-            await self.db.execute(
-                select(Project).where(Project.id == inv.project_id, Project.deleted_at.is_(None))
-            )
-        ).scalar_one_or_none()
-        org = (
-            await self.db.execute(
-                select(Organization).where(
-                    Organization.id == inv.organization_id, Organization.deleted_at.is_(None)
-                )
-            )
-        ).scalar_one_or_none()
-        if proj is None or org is None or org.status != "ACTIVE":
+        if meta["org_status"] != "ACTIVE":
             raise ForbiddenError("Invited project or organization is unavailable")
-        return inv, proj, org
+        return meta
 
     async def _link_user_to_invited_project(
         self,

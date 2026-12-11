@@ -1,18 +1,15 @@
 from typing import Optional
 import uuid
 from fastapi import Request
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ForbiddenError, NotFoundError
 from app.core.permissions import get_org_permissions_for_role
 from app.database.redis import get_redis
-from app.database.session import set_rls_bypass
 from app.modules.auth.models import User
 from app.modules.auth.repository import AuthRepository
 from app.modules.notifications.audit import record_audit_event
-from app.modules.organizations.models import Organization, OrganizationMembership
 from app.modules.users.schemas import UpdateProfileRequest, UserOrgMembershipRead
 
 
@@ -45,36 +42,30 @@ class UserService:
         return user
 
     async def list_user_memberships(self, user_id: uuid.UUID) -> list[UserOrgMembershipRead]:
-        await set_rls_bypass(self.db, True)
-        try:
-            stmt = (
-                select(OrganizationMembership)
-                .join(Organization, Organization.id == OrganizationMembership.organization_id)
-                .options(selectinload(OrganizationMembership.organization))
-                .where(
-                    OrganizationMembership.user_id == user_id,
-                    OrganizationMembership.status == "ACTIVE",
-                    Organization.deleted_at.is_(None),
-                )
-                .order_by(Organization.name.asc())
+        rows = (
+            await self.db.execute(
+                text(
+                    "SELECT membership_id, organization_id, organization_name, organization_slug, "
+                    "organization_status, role, membership_status, joined_at "
+                    "FROM public.tf_list_user_memberships(CAST(:uid AS uuid))"
+                ),
+                {"uid": str(user_id)},
             )
-            rows = list((await self.db.execute(stmt)).scalars().all())
-            return [
-                UserOrgMembershipRead(
-                    id=row.id,
-                    organization_id=row.organization_id,
-                    organization_name=row.organization.name,
-                    organization_slug=row.organization.slug,
-                    organization_status=row.organization.status,
-                    role=row.role,
-                    status=row.status,
-                    permissions=get_org_permissions_for_role(row.role),
-                    joined_at=row.joined_at,
-                )
-                for row in rows
-            ]
-        finally:
-            await set_rls_bypass(self.db, False)
+        ).mappings().all()
+        return [
+            UserOrgMembershipRead(
+                id=row["membership_id"],
+                organization_id=row["organization_id"],
+                organization_name=row["organization_name"],
+                organization_slug=row["organization_slug"],
+                organization_status=row["organization_status"],
+                role=row["role"],
+                status=row["membership_status"],
+                permissions=get_org_permissions_for_role(row["role"]),
+                joined_at=row["joined_at"],
+            )
+            for row in rows
+        ]
 
     async def list_users(
         self,

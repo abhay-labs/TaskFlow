@@ -1,7 +1,9 @@
 from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 import uuid
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 
 settings = get_settings()
@@ -37,29 +39,11 @@ async def set_tenant_context(session: AsyncSession, organization_id: uuid.UUID |
     dialect_name = session.bind.dialect.name if session.bind else ""
     if dialect_name == "postgresql":
         await session.execute(
-            text("SELECT set_config('app.rls_bypass', '', true)")
-        )
-        await session.execute(
             text("SELECT set_config('app.current_org_id', :org_id, true)"),
             {"org_id": str(parsed)},
         )
     session.info["current_org_id"] = str(parsed)
-    session.info.pop("rls_bypass", None)
     return parsed
-
-
-async def set_rls_bypass(session: AsyncSession, enabled: bool = True) -> None:
-    """Explicitly enable/disable transaction-scoped RLS bypass for audited Super Admin / auth lookups."""
-    dialect_name = session.bind.dialect.name if session.bind else ""
-    if dialect_name == "postgresql":
-        await session.execute(
-            text("SELECT set_config('app.rls_bypass', :val, true)"),
-            {"val": "on" if enabled else ""},
-        )
-    if enabled:
-        session.info["rls_bypass"] = True
-    else:
-        session.info.pop("rls_bypass", None)
 
 
 async def clear_tenant_context(session: AsyncSession) -> None:
@@ -67,9 +51,7 @@ async def clear_tenant_context(session: AsyncSession) -> None:
     dialect_name = session.bind.dialect.name if session.bind else ""
     if dialect_name == "postgresql":
         await session.execute(text("SELECT set_config('app.current_org_id', '', true)"))
-        await session.execute(text("SELECT set_config('app.rls_bypass', '', true)"))
     session.info.pop("current_org_id", None)
-    session.info.pop("rls_bypass", None)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -80,6 +62,28 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             await session.rollback()
             raise
         finally:
-            await clear_tenant_context(session)
+            if session.in_transaction():
+                await clear_tenant_context(session)
             session.info.pop("current_org_id", None)
-            session.info.pop("rls_bypass", None)
+
+
+@asynccontextmanager
+async def superadmin_session_scope() -> AsyncGenerator[AsyncSession, None]:
+    """Isolated NullPool session under dedicated `taskflow_superadmin` role.
+
+    Never shares pooled connections with `taskflow_app` runtime requests, and is permitted
+    only to invoke audited `tf_sa_*` PostgreSQL functions after verifying `user.is_superadmin`.
+    """
+    cfg = get_settings()
+    sa_url = cfg.SUPERADMIN_DATABASE_URL or cfg.DATABASE_URL
+    sa_engine = create_async_engine(sa_url, poolclass=NullPool)
+    sa_factory = async_sessionmaker(bind=sa_engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        async with sa_factory() as session:
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+    finally:
+        await sa_engine.dispose()

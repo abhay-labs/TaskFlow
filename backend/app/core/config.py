@@ -18,8 +18,11 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     LOG_LEVEL: str = "INFO"
 
-    # Database (separate runtime NOBYPASSRLS role vs migration/owner role)
+    # Database (separate runtime NOBYPASSRLS role, dedicated Super Admin role, and migration owner role)
     DATABASE_URL: str = "postgresql+asyncpg://taskflow_app:taskflow_app_dev_password@localhost:5432/taskflow"
+    SUPERADMIN_DATABASE_URL: Optional[str] = (
+        "postgresql+asyncpg://taskflow_superadmin:taskflow_superadmin_dev_password@localhost:5432/taskflow"
+    )
     MIGRATION_DATABASE_URL: Optional[str] = None
     DB_POOL_SIZE: int = 10
     DB_MAX_OVERFLOW: int = 20
