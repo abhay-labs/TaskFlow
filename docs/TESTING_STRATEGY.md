@@ -6,7 +6,8 @@
 | **Unit Tests** | `pytest` | Security/Argon2/JWT, OIDC token claim parsers, RBAC/Guest policy evaluator, `rank_between`, workflow transition & automation rule evaluators. |
 | **Integration Tests** | `pytest` + `httpx` + PostgreSQL + Redis + MinIO | Full API endpoints, Alembic `upgrade`/`downgrade`, `SET LOCAL` RLS tenant isolation, optimistic `409` concurrency, Celery eager/worker task execution, WebSocket room auth & Pub/Sub broadcast. |
 | **Security Tests** | `pytest` security suite | Cross-organization IDOR attempts, External `GUEST` privilege escalation & directory-enumeration checks, invalid workflow transition (`422`/`403`), refresh token replay revocation, malicious file upload rejection, rate-limit `429` enforcement. |
-| **End-to-End (E2E)** | **Playwright** | Real browser tests: OIDC/Local Login → Org/Project Setup → Issue Creation & Attachments → `dnd-kit` Board Drag & WIP Warning → Sprint Start/Complete Rollover → `@mention` Live WebSocket Notification → Burndown/Velocity Charts. |
+| **Frontend UI Tests** | **Vitest + React Testing Library (`jsdom`)** | Auth flows, organization switcher, permission-based sidebar/route guards, team creation, and guest invitation registration & strict portal UI restriction. |
+| **End-to-End (E2E)** | **Playwright** | Planned Stage 9 full-browser E2E suite (currently API + Frontend component integration + live smoke tested). |
 | **Load & Performance** | **Locust / k6** | Simulate **1,000+ registered users** / 200+ concurrent active board & API users; verify p95 API latency `< 200ms`, zero duplicate `KEY-N` collisions under burst issue creation, and zero connection-pool exhaustion. |
 
 ## 2. CI / Phase Exit Gates

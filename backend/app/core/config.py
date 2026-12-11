@@ -41,10 +41,15 @@ class Settings(BaseSettings):
     # Security & JWT
     JWT_SECRET_KEY: str = "taskflow-dev-secret-key-at-least-32-chars-long"
     JWT_ALGORITHM: str = "HS256"
+    JWT_ISSUER: str = "taskflow.api"
+    JWT_AUDIENCE: str = "taskflow.clients"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
     COOKIE_SECURE: bool = False
     COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+    RATE_LIMIT_LOGIN_PER_MIN: int = 10
+    RATE_LIMIT_REGISTER_PER_MIN: int = 5
+    RATE_LIMIT_FORGOT_PER_MIN: int = 5
 
     # Future OIDC Configuration (Keycloak / Microsoft Entra ID / Okta)
     OIDC_ENABLED: bool = False

@@ -13,6 +13,13 @@ from app.core.middleware import RequestContextMiddleware
 from app.database.redis import close_redis, get_redis, init_redis
 from app.database.session import get_db
 from app.integrations.storage import get_storage_backend
+from app.modules.auth.router import router as auth_router
+from app.modules.notifications.router import router as audit_router
+from app.modules.organizations.router import router as orgs_router
+from app.modules.projects.router import router as projects_router
+from app.modules.teams.router import router as teams_router
+from app.modules.users.router import router as users_router
+from app.websocket.router import router as ws_router
 
 settings = get_settings()
 configure_logging(settings.LOG_LEVEL)
@@ -123,6 +130,14 @@ def create_app() -> FastAPI:
             },
             "storage_backend": "s3-compatible",
         }
+
+    app.include_router(auth_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(users_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(orgs_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(teams_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(projects_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(audit_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(ws_router, prefix=cfg.API_V1_PREFIX)
 
     return app
 

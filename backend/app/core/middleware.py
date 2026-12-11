@@ -3,10 +3,17 @@ import time
 import uuid
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
+from app.core.exceptions import AppError
 from app.core.logging import request_id_ctx
 from app.core.metrics import metrics_registry
+from app.database.redis import get_redis
 
 logger = logging.getLogger("taskflow.http")
+
+
+class RateLimitExceededError(AppError):
+    def __init__(self, message: str = "Rate limit exceeded. Please retry shortly."):
+        super().__init__(message=message, code="rate_limit_exceeded", status_code=429)
 
 
 class RequestContextMiddleware(BaseHTTPMiddleware):
@@ -37,3 +44,16 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             return response
         finally:
             request_id_ctx.reset(token)
+
+
+async def enforce_rate_limit(key: str, limit: int, window_seconds: int = 60) -> None:
+    """Fixed-window Redis rate limiter for authentication & sensitive endpoints."""
+    redis = await get_redis()
+    redis_key = f"taskflow:rl:{key}"
+    count = await redis.incr(redis_key)
+    if count == 1:
+        await redis.expire(redis_key, window_seconds)
+    if count > limit:
+        raise RateLimitExceededError(
+            f"Too many attempts. Please wait {window_seconds} seconds before retrying."
+        )

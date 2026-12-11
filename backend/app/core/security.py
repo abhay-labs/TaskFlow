@@ -43,6 +43,8 @@ def create_access_token(
         "sub": subject,
         "jti": jti,
         "type": "access",
+        "iss": settings.JWT_ISSUER,
+        "aud": settings.JWT_AUDIENCE,
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
     }
@@ -54,7 +56,13 @@ def create_access_token(
 
 def decode_access_token(token: str) -> dict[str, Any]:
     settings = get_settings()
-    payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    payload = jwt.decode(
+        token,
+        settings.JWT_SECRET_KEY,
+        algorithms=[settings.JWT_ALGORITHM],
+        audience=settings.JWT_AUDIENCE,
+        issuer=settings.JWT_ISSUER,
+    )
     if payload.get("type") != "access" or not payload.get("sub"):
         raise JWTError("Invalid access token claims")
     return payload

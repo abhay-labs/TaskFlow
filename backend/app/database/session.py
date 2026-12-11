@@ -37,11 +37,29 @@ async def set_tenant_context(session: AsyncSession, organization_id: uuid.UUID |
     dialect_name = session.bind.dialect.name if session.bind else ""
     if dialect_name == "postgresql":
         await session.execute(
+            text("SELECT set_config('app.rls_bypass', '', true)")
+        )
+        await session.execute(
             text("SELECT set_config('app.current_org_id', :org_id, true)"),
             {"org_id": str(parsed)},
         )
     session.info["current_org_id"] = str(parsed)
+    session.info.pop("rls_bypass", None)
     return parsed
+
+
+async def set_rls_bypass(session: AsyncSession, enabled: bool = True) -> None:
+    """Explicitly enable/disable transaction-scoped RLS bypass for audited Super Admin / auth lookups."""
+    dialect_name = session.bind.dialect.name if session.bind else ""
+    if dialect_name == "postgresql":
+        await session.execute(
+            text("SELECT set_config('app.rls_bypass', :val, true)"),
+            {"val": "on" if enabled else ""},
+        )
+    if enabled:
+        session.info["rls_bypass"] = True
+    else:
+        session.info.pop("rls_bypass", None)
 
 
 async def clear_tenant_context(session: AsyncSession) -> None:
@@ -49,7 +67,9 @@ async def clear_tenant_context(session: AsyncSession) -> None:
     dialect_name = session.bind.dialect.name if session.bind else ""
     if dialect_name == "postgresql":
         await session.execute(text("SELECT set_config('app.current_org_id', '', true)"))
+        await session.execute(text("SELECT set_config('app.rls_bypass', '', true)"))
     session.info.pop("current_org_id", None)
+    session.info.pop("rls_bypass", None)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -60,4 +80,6 @@ async def get_db() -> AsyncGenerator[AsyncSession, None]:
             await session.rollback()
             raise
         finally:
+            await clear_tenant_context(session)
             session.info.pop("current_org_id", None)
+            session.info.pop("rls_bypass", None)

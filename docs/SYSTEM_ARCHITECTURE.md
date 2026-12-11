@@ -27,7 +27,7 @@ flowchart TB
     Prom -.->|postgres_exporter| PG
 ```
 
-## Key Architectural Contracts
-- **Auth Separation:** Local email/password runs in the core stack; `IdentityProvider` in `integrations/oidc.py` keeps Keycloak/Entra ID/Okta pluggable in a dedicated milestone.
-- **No Sensitive Data in Observability:** `/metrics` and structured JSON logs explicitly omit passwords, tokens, emails, PII, and private issue bodies.
-- **Strict Tenant Isolation:** Application `organization_id` filters + PostgreSQL RLS (`SET LOCAL app.current_org_id`) under a dedicated `NOBYPASSRLS` runtime DB role.
+## Key Architectural Contracts (Verified Through Stage 2)
+- **Auth Separation:** Local email/password authentication (Argon2id + JWT with `iss`/`aud`/`jti`/`sid` + rotating HttpOnly refresh cookies + double-submit `X-CSRF-Token` + Redis rate limiting and session/JTI revocation) is live in Stage 2; `IdentityProvider` in `app/integrations/oidc.py` keeps Keycloak/Entra ID/Okta pluggable in a dedicated milestone (`GET /api/v1/auth/oidc/providers`).
+- **No Sensitive Data in Observability:** `/metrics`, structured JSON logs, and `audit_events` (`redact_sensitive`) omit passwords, tokens, API secrets, and PII.
+- **Strict Tenant Isolation:** Application `organization_id` filters + PostgreSQL RLS (`SET LOCAL app.current_org_id` / `app.rls_bypass`) under the dedicated `taskflow_app` (`NOBYPASSRLS`) runtime DB role, enforced across FastAPI HTTP, WebSockets (`/api/v1/ws/subscribe`), and Celery tasks (`taskflow.organizations.tenant_digest`).

@@ -5,25 +5,18 @@
 - **Warning Metadata Contract (ADR-005):** Mutating board endpoints return optional `"warnings": [{"code": "WIP_LIMIT_EXCEEDED", "column_id": "...", "current_count": 5, "wip_limit": 4}]` without blocking transitions.
 
 ## Endpoint Groups
-1. **Authentication & OIDC (`/api/v1/auth/*`):**
-   - `GET /auth/oidc/login` & `GET /auth/oidc/callback` (Keycloak Authorization Code + PKCE, verifies `acr`/`amr` MFA claim when required).
-   - `POST /auth/login`, `POST /auth/register` (local/dev mode), `POST /auth/refresh` (rotating HttpOnly cookie), `POST /auth/logout` (JTI blocklist + Keycloak end-session).
-   - `POST /auth/forgot-password`, `POST /auth/reset-password`, `GET/DELETE /users/me/sessions`.
-2. **Organizations, Teams, Permissions & Audit (`/api/v1/organizations/*`):**
-   - `POST /organizations` (Super Admin only), `GET /organizations`, `PATCH /organizations/{org_id}`.
-   - `GET/POST/PATCH/DELETE /organizations/{org_id}/members` (supports internal `MEMBER` & external `GUEST`).
-   - `GET/POST/DELETE /organizations/{org_id}/invitations`, `POST /invitations/{token}/accept`.
-   - `GET/POST/PATCH/DELETE /organizations/{org_id}/teams`.
-   - `GET/PUT /organizations/{org_id}/permissions` (extensible permission schemes) & `GET /organizations/{org_id}/audit-logs`.
-3. **Projects, Workflows & Boards (`/api/v1/projects/*`, `/boards/*`):**
-   - `POST /organizations/{org_id}/projects` (`ORG_ADMIN`/`ORG_OWNER`), `GET/PATCH/DELETE /projects/{project_id}`, `GET/POST/PATCH/DELETE /projects/{project_id}/members`.
-   - `GET/POST/PATCH /projects/{project_id}/workflows` (statuses, directional transitions, role rules).
-   - `GET/POST/PATCH /projects/{project_id}/boards` (columns, WIP limits, swimlanes, quick filters) & `GET /boards/{board_id}/view`.
-4. **Issues, Sprints & Collaboration:**
-   - `GET/POST /projects/{project_id}/issues`, `GET/PATCH/DELETE /issues/{issue_id}`, `PATCH /issues/{issue_id}/move` (optimistic `version` + transition validation + soft WIP warning).
-   - `GET/POST /boards/{board_id}/sprints`, `POST /sprints/{sprint_id}/{start,complete}` (max 1 active sprint per Scrum board).
-   - `GET/POST/PATCH/DELETE /issues/{issue_id}/comments`, `POST/GET/DELETE /issues/{issue_id}/attachments` (streamed via MinIO after authorization).
-   - `GET/PATCH/POST /notifications*`, `GET /projects/{project_id}/reports/*`, `GET/POST/PATCH/DELETE /projects/{project_id}/automations*`.
-5. **WebSocket Endpoints:**
-   - `WSS /api/v1/ws/projects/{project_id}` (JWT + ProjectMember authorization)
-   - `WSS /api/v1/ws/notifications` (JWT + user-scoped room)
+1. **Authentication, Sessions & Users (`/api/v1/auth/*`, `/api/v1/users/*`) — Live in Stage 2:**
+   - `POST /auth/register`, `POST /auth/login` (Argon2id + Redis rate limiting + HttpOnly `taskflow_refresh_token` + `taskflow_csrf`), `POST /auth/refresh` (rotation + reuse family revocation + double-submit `X-CSRF-Token`), `POST /auth/logout` (JTI blocklist + family revocation).
+   - `POST /auth/change-password`, `POST /auth/forgot-password`, `POST /auth/reset-password`, `GET /auth/sessions`, `DELETE /auth/sessions/{session_id}`, `GET /auth/oidc/providers`.
+   - `GET/PATCH /users/me`, `GET /users/me/memberships`, `GET /users/me/projects`, `GET /users` (Super Admin search & pagination), `GET /users/{user_id}`, `PATCH /users/{user_id}/status` (Super Admin activation/deactivation).
+2. **Organizations, Teams, Permissions & Audit (`/api/v1/organizations/*`, `/api/v1/invitations/*`) — Live in Stage 2:**
+   - `POST /organizations` (Super Admin only), `GET /organizations`, `GET/PATCH /organizations/{org_id}`, `PATCH /organizations/{org_id}/status` (`ACTIVE`/`SUSPENDED`), `GET/PATCH /organizations/{org_id}/settings`.
+   - `GET/POST/PATCH/DELETE /organizations/{org_id}/members`, `POST /organizations/{org_id}/transfer-ownership`.
+   - `GET/POST/DELETE /organizations/{org_id}/invitations`, `POST /invitations/organizations/{token}/accept`.
+   - `GET/POST/GET-detail/PATCH/DELETE /organizations/{org_id}/teams` and `POST/DELETE /organizations/{org_id}/teams/{team_id}/members`.
+   - `GET /organizations/{org_id}/permissions` (live RBAC matrix) & `GET /organizations/{org_id}/audit-logs` (append-only, paginated).
+3. **Projects & External Guest Foundation (Stage 2 Live) + Planned Issue/Workflow/Board APIs (Stage 3+):**
+   - Stage 2 Live: `POST/GET /organizations/{org_id}/projects`, `GET /organizations/{org_id}/projects/{project_id}`, `GET/POST/PATCH/DELETE /organizations/{org_id}/projects/{project_id}/members`, `GET/POST/DELETE /organizations/{org_id}/projects/{project_id}/invitations`, `GET /invitations/projects/{token}/preview`, `POST /invitations/projects/{token}/{accept,accept-register}`, `GET .../internal-comments-access`, `GET .../attachments/access`.
+   - Stage 3+ Planned: issues, counters, workflows, statuses, transitions, boards, swimlanes, quick filters, sprints, reports, and automation rules.
+4. **WebSocket Endpoints:**
+   - `WSS /api/v1/ws/subscribe?org_id=...&channel=...&token=...` (Live in Stage 2; validates JWT + JTI/SID revocation + tenant membership + strict Guest exclusion on `directory`, `audit`, and unassigned `project:<uuid>` channels)

@@ -29,7 +29,9 @@ TaskFlow enforces **two-tier authorization** in backend FastAPI dependencies (`a
 | Manage Workflows, Transition Permissions | Yes | No | No | No | **No** |
 | Manage Project Members & Automation Rules | Yes | No | No | No | **No** |
 
-## 3. External Guest Hard Guardrails
-1. **Explicit Project Allowlist:** A `GUEST` user cannot see any project in the organization unless explicitly added to `project_members`.
-2. **Privilege Cap:** A `GUEST` user can never hold `ORG_ADMIN`, `ORG_OWNER`, `PROJECT_ADMIN`, or `PROJECT_LEAD`.
-3. **No Cross-Project Search Leakage:** Global search (`Ctrl+K`) and `@mention` autocomplete for a `GUEST` are strictly filtered to members of their assigned project(s).
+## 3. External Guest Hard Guardrails (Implemented & Tested in Stage 2)
+1. **Explicit Project Allowlist:** A `GUEST` user cannot see or access any project in the organization unless explicitly added to `project_memberships` (`GET /organizations/{org_id}/projects`, `GET /organizations/{org_id}/projects/{project_id}`, `GET /users/me/projects`).
+2. **Privilege Cap & Escalation Prevention:** A `GUEST` user can only hold project role `GUEST` (`guest_role_cap`), cannot own an organization (`guest_cannot_own_org`), cannot join internal teams (`guest_team_forbidden`), and `GUEST` organization role holds zero org-directory/settings/audit permissions.
+3. **Internal Comment & Private Attachment Boundaries:** Backend rejects `GUEST` access to `ProjectPermission.VIEW_INTERNAL_COMMENTS` (`403 guest_internal_comments_denied`) while permitting `ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS` strictly on explicitly assigned projects (`403` on unrelated projects).
+4. **WebSocket Room Authorization:** `WSS /api/v1/ws/subscribe` rejects `GUEST` subscriptions to `directory`, `audit`, and unassigned `project:<uuid>` channels (`4403`).
+5. **No Cross-Project Search Leakage:** Future global search (`Ctrl+K`) and `@mention` autocomplete for a `GUEST` are strictly filtered to members of their assigned project(s).

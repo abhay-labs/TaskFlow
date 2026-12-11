@@ -9,15 +9,17 @@
 
 ## 2. Core Tables & Columns
 
-### Identity & Organizations
-- **`users`**: `id`, `email` (UNIQUE), `full_name`, `password_hash`, `avatar_url`, `job_title`, `is_active`, `is_superadmin`, `created_at`, `updated_at`.
+### Identity & Organizations (Implemented in Migration `0002_stage2`)
+- **`users`**: `id`, `email` (UNIQUE), `full_name`, `password_hash`, `avatar_url`, `job_title`, `is_active`, `is_superadmin`, `auth_provider`, `external_subject`, `created_at`, `updated_at`.
 - **`user_sessions`**: `id`, `user_id` (FK), `family_id`, `refresh_token_hash` (UNIQUE), `user_agent`, `ip_address`, `expires_at`, `revoked_at`, `replaced_by_id`, `last_seen_at`, `created_at`.
 - **`password_reset_tokens`**: `id`, `user_id` (FK), `token_hash` (UNIQUE), `expires_at`, `used_at`, `created_at`.
-- **`organizations`**: `id`, `name`, `slug` (UNIQUE), `description`, `settings_json` (JSONB), `deleted_at`, `created_at`, `updated_at`.
-- **`memberships`** (Org Membership): `id`, `organization_id` (FK), `user_id` (FK), `role` (`ORG_OWNER`, `ORG_ADMIN`, `MEMBER`, `GUEST`), `joined_at`, `UNIQUE(organization_id, user_id)`.
-- **`invitations`**: `id`, `organization_id` (FK), `email`, `role`, `team_id` (nullable FK), `token_hash` (UNIQUE), `invited_by_id` (FK), `expires_at`, `accepted_at`, `created_at`.
-- **`teams`** & **`team_members`**: `id`, `organization_id` (FK), `name`, `department`, `lead_id` (FK); `team_members(team_id, user_id, role)`.
-- **`audit_logs`**: `id`, `organization_id` (FK), `actor_id` (FK), `action`, `resource_type`, `resource_id`, `ip_address`, `metadata` (JSONB), `created_at`.
+- **`organizations`**: `id`, `name`, `slug` (UNIQUE), `description`, `status` (`ACTIVE`/`SUSPENDED`), `created_by_id` (FK), `deleted_at`, `created_at`, `updated_at` (RLS `org_tenant_isolation`).
+- **`organization_settings`**: `organization_id` (PK/FK), `allow_guest_invites`, `require_mfa_oidc`, `default_member_role`, `settings_json`, `updated_at` (RLS `tenant_isolation`).
+- **`organization_memberships`**: `id`, `organization_id` (FK), `user_id` (FK), `role` (`ORG_OWNER`, `ORG_ADMIN`, `MEMBER`, `GUEST`), `status` (`ACTIVE`/`SUSPENDED`), `joined_at`, `UNIQUE(organization_id, user_id)` (RLS `tenant_isolation`).
+- **`organization_invitations`**: `id`, `organization_id` (FK), `email`, `role`, `team_id` (nullable FK), `token_hash` (UNIQUE), `invited_by_id` (FK), `expires_at`, `accepted_at`, `revoked_at`, `created_at` (RLS `tenant_isolation`).
+- **`teams`** & **`team_members`**: `id`, `organization_id` (FK), `name`, `department`, `description`, `lead_id` (FK), `is_archived`, `deleted_at`; `team_members(id, organization_id, team_id, user_id, role, joined_at)` (RLS `tenant_isolation`).
+- **`projects`**, **`project_memberships`**, **`project_invitations`** *(Stage 2 Project Role & Guest Foundation)*: `projects(id, organization_id, key, name, description, is_archived, deleted_at)`; `project_memberships(id, organization_id, project_id, user_id, role, joined_at)`; `project_invitations(id, organization_id, project_id, email, role, token_hash, invited_by_id, expires_at, accepted_at, revoked_at, created_at)` (RLS `tenant_isolation`).
+- **`audit_events`**: `id`, `organization_id` (nullable FK for global auth events), `actor_id` (FK), `action`, `resource_type`, `resource_id`, `outcome`, `ip_address`, `user_agent`, `metadata_json`, `created_at` (RLS `tenant_isolation`; `UPDATE`/`DELETE` revoked from `taskflow_app`).
 
 ### Projects, Workflows & Boards
 - **`projects`**: `id`, `organization_id` (FK), `key`, `name`, `description`, `template` (`SCRUM`, `KANBAN`, `BUSINESS_OPS`), `lead_id` (FK), `default_workflow_id` (FK), `is_archived`, `settings_json` (JSONB), `deleted_at`, `created_at`, `updated_at`, `UNIQUE(organization_id, key)`.

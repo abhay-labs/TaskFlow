@@ -1,16 +1,94 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { FoundationShell } from "@/components/layout/FoundationShell";
+import { AppShell } from "@/components/layout/AppShell";
+import { AuditLogsPage } from "@/features/administration/AuditLogsPage";
+import { AdminUsersPage } from "@/features/administration/AdminUsersPage";
+import { RolesPermissionsPage } from "@/features/administration/RolesPermissionsPage";
+import { useAuth } from "@/features/auth/AuthContext";
+import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
+import { LoginPage } from "@/features/auth/LoginPage";
+import { RegisterPage } from "@/features/auth/RegisterPage";
+import { ResetPasswordPage } from "@/features/auth/ResetPasswordPage";
 import { FoundationStatusPage } from "@/features/dashboard/FoundationStatusPage";
+import { AcceptInvitationPage } from "@/features/organizations/AcceptInvitationPage";
+import { InvitationsPage } from "@/features/organizations/InvitationsPage";
+import { MembersPage } from "@/features/organizations/MembersPage";
+import { OrganizationOverviewPage } from "@/features/organizations/OrganizationOverviewPage";
+import { OrganizationSettingsPage } from "@/features/organizations/OrganizationSettingsPage";
+import { GuestProjectsPage } from "@/features/projects/GuestProjectsPage";
+import { ProjectsPage } from "@/features/projects/ProjectsPage";
+import { ProfileSessionsPage } from "@/features/settings/ProfileSessionsPage";
+import { TeamDetailPage } from "@/features/teams/TeamDetailPage";
+import { TeamsPage } from "@/features/teams/TeamsPage";
+import { ProtectedRoute } from "@/routes/ProtectedRoute";
+
+function HomeRedirect() {
+  const { isLoading, isAuthenticated, isGuest } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+        Loading workspace...
+      </div>
+    );
+  }
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  return <Navigate to={isGuest ? "/guest/projects" : "/overview"} replace />;
+}
+
+export function AppRoutesSwitch() {
+  return (
+    <Routes>
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/register" element={<RegisterPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/invitations/accept" element={<AcceptInvitationPage />} />
+      <Route path="/foundation" element={<FoundationStatusPage />} />
+      <Route path="/" element={<HomeRedirect />} />
+
+      <Route element={<ProtectedRoute />}>
+        <Route element={<AppShell />}>
+          <Route path="/profile" element={<ProfileSessionsPage />} />
+          <Route path="/guest/projects" element={<GuestProjectsPage />} />
+
+          <Route element={<ProtectedRoute disallowGuest />}>
+            <Route path="/overview" element={<OrganizationOverviewPage />} />
+            <Route path="/projects" element={<ProjectsPage />} />
+            <Route path="/roles" element={<RolesPermissionsPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute disallowGuest requiredPermission="org:view_directory" />}>
+            <Route path="/teams" element={<TeamsPage />} />
+            <Route path="/teams/:teamId" element={<TeamDetailPage />} />
+            <Route path="/members" element={<MembersPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute disallowGuest requiredPermission="org:manage_members" />}>
+            <Route path="/invitations" element={<InvitationsPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute disallowGuest requiredPermission="org:manage_settings" />}>
+            <Route path="/settings" element={<OrganizationSettingsPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute disallowGuest requiredPermission="org:view_audit_logs" />}>
+            <Route path="/audit-logs" element={<AuditLogsPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute requireSuperAdmin />}>
+            <Route path="/admin/users" element={<AdminUsersPage />} />
+          </Route>
+        </Route>
+      </Route>
+
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
 
 export function AppRoutes() {
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<FoundationShell />}>
-          <Route path="/" element={<FoundationStatusPage />} />
-        </Route>
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <AppRoutesSwitch />
     </BrowserRouter>
   );
 }

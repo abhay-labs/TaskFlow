@@ -5,15 +5,29 @@ import pytest
 import pytest_asyncio
 from fakeredis import aioredis as fake_aioredis
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from redis import asyncio as aioredis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
 os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("JWT_SECRET_KEY", "taskflow-test-secret-key-at-least-32-chars")
 
+from app.core.security import hash_password
 from app.database.base import Base
 from app.database.redis import set_redis_client
-from app.database.session import get_db
+from app.database.session import clear_tenant_context, get_db
 from app.main import create_app
+from app.modules.auth.models import User
+
+TEST_PG_APP_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+asyncpg://taskflow_app:taskflow_app_dev_password@localhost:5432/taskflow_test",
+)
+TEST_PG_ADMIN_URL = os.environ.get(
+    "TEST_ADMIN_DATABASE_URL",
+    "postgresql+asyncpg://taskflow:taskflow_dev_password@localhost:5432/taskflow_test",
+)
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/2")
 
 
 @pytest.fixture(scope="session")
@@ -54,3 +68,108 @@ async def client(db_session: AsyncSession, fake_redis) -> AsyncGenerator[AsyncCl
     app.dependency_overrides[get_db] = override_get_db
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
         yield ac
+
+
+@pytest_asyncio.fixture
+async def real_redis():
+    client = aioredis.from_url(TEST_REDIS_URL, encoding="utf-8", decode_responses=True)
+    await client.flushdb()
+    set_redis_client(client)
+    yield client
+    await client.flushdb()
+    await client.aclose()
+    set_redis_client(None)
+
+
+@pytest_asyncio.fixture
+async def pg_clean_db() -> AsyncGenerator[AsyncEngine, None]:
+    """Provides a clean real PostgreSQL test DB (taskflow_test) and disposes cleanly."""
+    admin_engine = create_async_engine(TEST_PG_ADMIN_URL, pool_size=2, max_overflow=0)
+    app_engine = create_async_engine(TEST_PG_APP_URL, pool_size=3, max_overflow=0)
+
+    async def _truncate():
+        async with admin_engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "TRUNCATE TABLE audit_events, project_invitations, project_memberships, projects, "
+                    "team_members, teams, organization_invitations, organization_memberships, "
+                    "organization_settings, organizations, password_reset_tokens, user_sessions, users CASCADE"
+                )
+            )
+
+    await _truncate()
+    try:
+        yield app_engine
+    finally:
+        await _truncate()
+        await app_engine.dispose()
+        await admin_engine.dispose()
+
+
+@pytest_asyncio.fixture
+async def pg_client(pg_clean_db: AsyncEngine, real_redis) -> AsyncGenerator[AsyncClient, None]:
+    """HTTPX AsyncClient wired to real PostgreSQL (taskflow_app NOBYPASSRLS) and real Redis."""
+    app = create_app()
+    session_factory = async_sessionmaker(bind=pg_clean_db, class_=AsyncSession, expire_on_commit=False)
+
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+            finally:
+                await clear_tenant_context(session)
+
+    app.dependency_overrides[get_db] = override_get_db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
+        yield ac
+
+
+@pytest.fixture
+def pg_app_factory(pg_clean_db: AsyncEngine):
+    """Provides a loop-safe FastAPI app bound to real PostgreSQL (NullPool) for WebSocket TestClient."""
+    from sqlalchemy.pool import NullPool
+
+    _ = pg_clean_db
+    ws_engine = create_async_engine(TEST_PG_APP_URL, poolclass=NullPool)
+    app = create_app()
+    session_factory = async_sessionmaker(bind=ws_engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def override_get_db() -> AsyncGenerator[AsyncSession, None]:
+        async with session_factory() as session:
+            try:
+                yield session
+            except Exception:
+                await session.rollback()
+                raise
+            finally:
+                await clear_tenant_context(session)
+
+    app.dependency_overrides[get_db] = override_get_db
+    yield app
+    set_redis_client(None)
+
+
+async def create_user_direct(
+    engine: AsyncEngine,
+    *,
+    email: str,
+    full_name: str,
+    password: str = "EnterprisePass123",
+    is_superadmin: bool = False,
+) -> User:
+    factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as session:
+        user = User(
+            email=email.lower(),
+            full_name=full_name,
+            password_hash=hash_password(password),
+            is_superadmin=is_superadmin,
+            is_active=True,
+        )
+        session.add(user)
+        await session.commit()
+        await session.refresh(user)
+        return user

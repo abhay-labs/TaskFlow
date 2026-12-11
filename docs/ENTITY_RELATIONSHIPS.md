@@ -5,19 +5,21 @@ Aligned with the multi-tenant hierarchy (`Organization` → `Teams` / `Membershi
 ```mermaid
 erDiagram
     ORGANIZATION ||--o{ TEAM : owns
-    ORGANIZATION ||--o{ MEMBERSHIP : has
-    USER ||--o{ MEMBERSHIP : holds
-    ORGANIZATION ||--o{ INVITATION : issues
+    ORGANIZATION ||--|| ORGANIZATION_SETTING : configures
+    ORGANIZATION ||--o{ ORGANIZATION_MEMBERSHIP : has
+    USER ||--o{ ORGANIZATION_MEMBERSHIP : holds
+    ORGANIZATION ||--o{ ORGANIZATION_INVITATION : issues
     ORGANIZATION ||--o{ AUDIT_EVENT : records
-    ORGANIZATION ||--o{ PERMISSION_SCHEME : configures
     ORGANIZATION ||--o{ PROJECT : owns
+    PROJECT ||--o{ PROJECT_INVITATION : issues
 
     TEAM ||--o{ TEAM_MEMBER : includes
     USER ||--o{ TEAM_MEMBER : joins
     USER ||--o{ USER_SESSION : maintains
+    USER ||--o{ PASSWORD_RESET_TOKEN : requests
 
-    PROJECT ||--o{ PROJECT_MEMBER : has
-    USER ||--o{ PROJECT_MEMBER : joins
+    PROJECT ||--o{ PROJECT_MEMBERSHIP : has
+    USER ||--o{ PROJECT_MEMBERSHIP : joins
     PROJECT ||--|| PROJECT_COUNTER : tracks_key
     PROJECT ||--o{ WORKFLOW : defines
     WORKFLOW ||--o{ WORKFLOW_STATUS : contains
