@@ -5,6 +5,7 @@ from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ForbiddenError, NotFoundError
+from app.core.middleware import get_client_ip
 from app.core.permissions import get_org_permissions_for_role
 from app.database.redis import get_redis
 from app.database.session import superadmin_session_scope
@@ -137,7 +138,7 @@ class UserService:
 
         import json
         tok = getattr(request.state, "access_token", None) if request else None
-        ip_addr = request.client.host if (request and request.client) else None
+        ip_addr = get_client_ip(request)
         ua = request.headers.get("user-agent", "")[:255] if request else None
         async with superadmin_session_scope() as sa_db:
             await sa_db.execute(

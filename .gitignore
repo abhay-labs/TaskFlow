@@ -2,9 +2,11 @@
 .env
 .env.local
 .env.development
+.env.production
 .env.*.local
 *.pem
 *.key
+infra/nginx/certs/
 
 # Python
 __pycache__/

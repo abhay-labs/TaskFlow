@@ -51,3 +51,50 @@ flowchart TB
 4. **Startup & Readiness Failure Troubleshooting:**
    - **Startup fails with `Settings` `ValidationError` naming a variable:** Inspect the named variable in your secret manager/environment (secrets themselves are never printed). Ensure `APP_ENV=production` has `DEBUG=false`, `COOKIE_SECURE=true`, PostgreSQL non-dev credentials, S3/MinIO non-dev keys, non-wildcard `CORS_ORIGINS`, and valid `JWT_ISSUER`/`JWT_AUDIENCE`.
    - **Startup fails or `/health/ready` returns `503` with `jwt_sync: error: ...`:** FastAPI's `JWT_KEY_ID`, `JWT_SECRET_KEY`, `JWT_PREVIOUS_KEYS_JSON`, `JWT_ISSUER`, or `JWT_AUDIENCE` does not match PostgreSQL `internal_security`. Run `python -m app.modules.auth.jwt_keyring sync` with `MIGRATION_DATABASE_URL` and re-check `python -m app.modules.auth.jwt_keyring check`.
+
+## Production Edge, TLS, Proxy & Network Security (P0-B)
+
+### 1. Supported TLS Deployment Models
+1. **Model A — External Trusted HTTPS Ingress / Load Balancer (`EDGE_TLS_MODE=external_ingress`):**
+   - Browser clients connect over HTTPS to an external reverse proxy or cloud/corporate load balancer (`<your-taskflow-domain>` DNS `A`/`AAAA`/`CNAME` managed with ACME/enterprise PKI certificates at the ingress tier).
+   - Ingress terminates TLS 1.2/1.3 and forwards HTTP traffic over a private network to `frontend:8080`, setting `X-Forwarded-Proto: https` and appending to `X-Forwarded-For`.
+   - Nginx emits `Strict-Transport-Security` and `Content-Security-Policy` (`wss:` + `upgrade-insecure-requests`).
+2. **Model B — Direct TLS Termination at Nginx (`EDGE_TLS_MODE=nginx_tls`):**
+   - Host/orchestrator mounts read-only TLS certificate and private key (`TLS_CERTS_DIR:/etc/nginx/certs:ro` with `tls.crt` and `tls.key`). Private keys are never baked into images or committed to Git.
+   - Nginx listens on internal ports `8080` (HTTP -> `301 https://$host...`, keeping loopback `/nginx-health` HTTP `200` for container liveness) and `8443` (HTTPS, TLS 1.2 + TLS 1.3 with AEAD ciphers, HTTP/2 enabled).
+   - Both models reject startup cleanly in `APP_ENV=production` if `EDGE_TLS_MODE=disabled`, if `nginx_tls` cert/key files are missing/unreadable, or if `PROXY_HEADERS_ENABLED=true` lacks explicit `TRUSTED_PROXY_IPS`.
+
+### 2. Non-Root Edge Container Hardening
+- `frontend/Dockerfile` builds static assets in Node and executes `nginx:1.27-alpine` completely unprivileged as `USER 10001:10001` (`uid=10001`, `gid=10001`) on unprivileged ports `8080`/`8443`.
+- Runtime PID, `.conf` templates, and Nginx temp buffers write exclusively to `/tmp/nginx`, enabling `read_only: true` root filesystem, `tmpfs: /tmp:rw,noexec,nosuid,size=64m`, `cap_drop: [ALL]`, and `no-new-privileges:true`.
+- Static `/usr/share/nginx/html` and `/etc/nginx` remain read-only (`chmod a+rX`); startup runs `nginx -t` before accepting traffic.
+
+### 3. Security Headers & Content-Security-Policy (CSP)
+- Shared snippets apply `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, and `Content-Security-Policy` with `always` (including `404`/`413`/`5xx` error responses and `/api/` / `/assets/` locations).
+- **CSP Directives:** `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' wss:; base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'` (local HTTP dev drops HSTS and allows `ws: wss:`).
+- **Documented Exception:** `style-src 'self' 'unsafe-inline'` is retained without `'unsafe-eval'` so `@dnd-kit` Kanban transform styles, dynamic label color indicators, and upload progress bars work; all JS scripts remain strictly `script-src 'self'`.
+
+### 4. Upload Limits, WebSockets & Trusted Proxies
+- **Uploads:** FastAPI enforces `MAX_UPLOAD_BYTES=10485760` (`10 MiB`), magic-byte/MIME validation, and per-user upload rate limits; Nginx configures `NGINX_CLIENT_MAX_BODY_SIZE=12m` (10 MiB binary + multipart framing headroom), `proxy_request_buffering off`, `60s` client body timeout, and JSON `413` responses (`error.code = payload_too_large`). Unlimited `0` is rejected at container startup.
+- **WebSockets (`/api/v1/ws/`):** Explicit `proxy_http_version 1.1`, `Upgrade`/`Connection` map, `proxy_read_timeout 300s`, `proxy_send_timeout 300s`, `proxy_buffering off`, `proxy_cache off`, and `Cache-Control: no-store`.
+- **Trusted Proxy & Client IP Handling:** `backend/app/server.py` configures Uvicorn `--proxy-headers` and `ProxyHeadersMiddleware` **only** when `PROXY_HEADERS_ENABLED=true` with explicit CIDRs in `TRUSTED_PROXY_IPS` (e.g., `172.28.10.0/24` + ingress CIDR). Production startup rejects unrestricted `*` and invalid CIDRs; direct exposure keeps `PROXY_HEADERS_ENABLED=false` so spoofed `X-Forwarded-For` headers are ignored.
+
+### 5. Network Isolation, Commands & TLS Rollback
+- **Local Development:**
+  ```bash
+  docker compose up -d --build
+  ```
+  Exposes `frontend` on `5173:8080` (`EDGE_TLS_MODE=disabled`, no HSTS) and dev infra ports locally.
+- **Production (`docker-compose.prod.yml`):**
+  ```bash
+  # Model A (External HTTPS Ingress):
+  EDGE_TLS_MODE=external_ingress docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+  # Model B (TLS at Nginx):
+  EDGE_TLS_MODE=nginx_tls TLS_CERTS_DIR=/etc/taskflow/certs docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+  ```
+  Only `frontend` publishes ports (`80:8080`, `443:8443`). `postgres`, `redis`, and `minio` sit on internal-only network `taskflow_data`; `backend` and `celery_worker` have zero host-exposed ports (`taskflow_internal` `172.28.10.0/24`).
+- **TLS Certificate Renewal & Rollback:** Replace `tls.crt`/`tls.key` in `TLS_CERTS_DIR` atomically and recreate/reload `frontend` (`docker compose ... up -d --force-recreate frontend`) or renew at ingress; on failure, restore previous cert files/previous image tag and re-verify `nginx -t` and `/nginx-health`.
+- **Edge Troubleshooting:**
+  - `502 Bad Gateway` on `/api/`: confirm `backend` is running on `taskflow_internal` and `BACKEND_UPSTREAM=backend:8000`.
+  - `413 payload_too_large` below `10 MiB`: verify `NGINX_CLIENT_MAX_BODY_SIZE=12m` in frontend env; above `10 MiB`, FastAPI `MAX_UPLOAD_BYTES` is intentionally enforced.
+  - Rate limit tracking proxy IP instead of client IP: confirm `PROXY_HEADERS_ENABLED=true` and `TRUSTED_PROXY_IPS` covers the Nginx/ingress subnet CIDR (`172.28.10.0/24`).

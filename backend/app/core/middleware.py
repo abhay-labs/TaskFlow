@@ -1,5 +1,6 @@
 import logging
 import time
+from typing import Optional
 import uuid
 from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -44,6 +45,13 @@ class RequestContextMiddleware(BaseHTTPMiddleware):
             return response
         finally:
             request_id_ctx.reset(token)
+
+
+def get_client_ip(request: Optional[Request]) -> Optional[str]:
+    """Return resolved client IP (honoring Uvicorn ProxyHeadersMiddleware only for trusted proxies)."""
+    if request is None or request.client is None:
+        return None
+    return request.client.host
 
 
 async def enforce_rate_limit(key: str, limit: int, window_seconds: int = 60) -> None:

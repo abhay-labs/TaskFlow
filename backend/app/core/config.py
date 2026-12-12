@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+import ipaddress
 import json
 import re
 from typing import Literal, Optional
@@ -146,6 +147,11 @@ class Settings(BaseSettings):
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     LOG_LEVEL: str = "INFO"
 
+    # Edge Reverse-Proxy & Trusted Proxy Configuration (P0-B)
+    EDGE_TLS_MODE: Literal["disabled", "external_ingress", "nginx_tls"] = "disabled"
+    PROXY_HEADERS_ENABLED: bool = False
+    TRUSTED_PROXY_IPS: str = ""
+
     # Database (separate runtime NOBYPASSRLS role, dedicated Super Admin role, and migration owner role)
     DATABASE_URL: str = "postgresql+asyncpg://taskflow_app:taskflow_app_dev_password@localhost:5432/taskflow"
     SUPERADMIN_DATABASE_URL: Optional[str] = (
@@ -249,6 +255,25 @@ class Settings(BaseSettings):
         return parse_previous_jwt_keys(self.JWT_PREVIOUS_KEYS_JSON, active_kid=self.JWT_KEY_ID)
 
     @property
+    def trusted_proxy_ip_list(self) -> list[str]:
+        return [item.strip() for item in self.TRUSTED_PROXY_IPS.split(",") if item.strip()]
+
+    @field_validator("TRUSTED_PROXY_IPS")
+    @classmethod
+    def validate_trusted_proxy_ips(cls, value: str) -> str:
+        entries = [item.strip() for item in (value or "").split(",") if item.strip()]
+        for entry in entries:
+            if entry == "*":
+                continue
+            try:
+                ipaddress.ip_network(entry, strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    "TRUSTED_PROXY_IPS contains an invalid IP address or CIDR block"
+                ) from exc
+        return ",".join(entries)
+
+    @property
     def allowed_attachment_extensions(self) -> set[str]:
         return {e.strip().lower() for e in self.ATTACHMENT_ALLOWED_EXTENSIONS.split(",") if e.strip()}
 
@@ -326,6 +351,22 @@ class Settings(BaseSettings):
 
         if self.APP_ENV != "production":
             return self
+
+        proxy_entries = self.trusted_proxy_ip_list
+        if "*" in proxy_entries:
+            raise ValueError(
+                "TRUSTED_PROXY_IPS must never allow unrestricted '*' wildcard in production"
+            )
+        if self.PROXY_HEADERS_ENABLED and not proxy_entries:
+            raise ValueError(
+                "TRUSTED_PROXY_IPS must list explicit proxy IPs or CIDRs when PROXY_HEADERS_ENABLED=True in production"
+            )
+        if self.EDGE_TLS_MODE in ("external_ingress", "nginx_tls") and (
+            not self.PROXY_HEADERS_ENABLED or not proxy_entries
+        ):
+            raise ValueError(
+                "Selected EDGE_TLS_MODE requires PROXY_HEADERS_ENABLED=True and explicit TRUSTED_PROXY_IPS in production"
+            )
 
         if self.DEBUG:
             raise ValueError("DEBUG must be False when APP_ENV=production")

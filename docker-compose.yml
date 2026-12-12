@@ -14,6 +14,8 @@ services:
     volumes:
       - taskflow_pgdata:/var/lib/postgresql/data
       - ./infra/postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    networks:
+      - taskflow_internal
     mem_limit: 384m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskflow_migrator} -d ${POSTGRES_DB:-taskflow}"]
@@ -31,6 +33,8 @@ services:
       - "${REDIS_PORT:-6379}:6379"
     volumes:
       - taskflow_redisdata:/data
+    networks:
+      - taskflow_internal
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -52,6 +56,8 @@ services:
       - "9001:9001"
     volumes:
       - taskflow_miniodata:/data
+    networks:
+      - taskflow_internal
     mem_limit: 256m
     healthcheck:
       test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
@@ -63,6 +69,8 @@ services:
     image: pgsty/mc:latest
     container_name: taskflow_minio_init
     profiles: ["core"]
+    networks:
+      - taskflow_internal
     depends_on:
       minio:
         condition: service_healthy
@@ -89,9 +97,14 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
       STORAGE_ENDPOINT_URL: http://minio:9000
+      EDGE_TLS_MODE: ${EDGE_TLS_MODE:-disabled}
+      PROXY_HEADERS_ENABLED: ${PROXY_HEADERS_ENABLED:-true}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.16.0.0/12,192.168.0.0/16,127.0.0.1}
     ports:
       - "8000:8000"
     mem_limit: 384m
+    networks:
+      - taskflow_internal
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,6 +129,8 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
       STORAGE_ENDPOINT_URL: http://minio:9000
+    networks:
+      - taskflow_internal
     mem_limit: 256m
     depends_on:
       postgres:
@@ -129,9 +144,23 @@ services:
       dockerfile: Dockerfile
     container_name: taskflow_frontend
     profiles: ["core"]
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      EDGE_TLS_MODE: ${EDGE_TLS_MODE:-disabled}
+      BACKEND_UPSTREAM: backend:8000
+      NGINX_CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE:-12m}
     ports:
-      - "5173:80"
+      - "5173:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     mem_limit: 128m
+    networks:
+      - taskflow_internal
     depends_on:
       - backend
 
@@ -218,3 +247,7 @@ volumes:
   taskflow_miniodata:
   taskflow_promdata:
   taskflow_grafanadata:
+
+networks:
+  taskflow_internal:
+    driver: bridge

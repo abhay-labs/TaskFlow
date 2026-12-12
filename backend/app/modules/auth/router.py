@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.exceptions import ForbiddenError
-from app.core.middleware import enforce_rate_limit
+from app.core.middleware import enforce_rate_limit, get_client_ip
 from app.database.session import get_db
 from app.modules.auth.dependencies import bearer_scheme, get_current_user
 from app.modules.auth.models import User
@@ -79,7 +79,7 @@ def _verify_cookie_csrf(
 
 
 def _client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    return get_client_ip(request) or "unknown"
 
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)

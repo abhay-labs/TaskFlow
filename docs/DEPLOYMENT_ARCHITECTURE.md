@@ -1,8 +1,8 @@
 # TaskFlow — Deployment Architecture
 
 ## 1. Containerized Topology (Docker Compose & Production)
-- **`frontend`**: React SPA built via multi-stage Node → Nginx container (serving static assets + proxying `/api` and `/ws`).
-- **`backend`**: Python 3.13 + FastAPI + Uvicorn/Gunicorn workers (`backend/Dockerfile`).
+- **`frontend`**: React SPA built via multi-stage Node → unprivileged Nginx container (`uid=10001:10001`, ports `8080`/`8443`, `read_only` rootfs, `/nginx-health` liveness) serving static assets and reverse-proxying `/api`, `/api/v1/ws/`, and `/health/`.
+- **`backend`**: Python 3.13 + FastAPI + Uvicorn runner (`app/server.py`) with explicit `PROXY_HEADERS_ENABLED` / `TRUSTED_PROXY_IPS` validation (`--proxy-headers`, never `*` in production).
 - **`celery_worker`**: Same backend image running `celery -A app.workers.celery_app worker --loglevel=info` for async notifications, `@mentions`, and automation rules.
 - **`postgres`**: PostgreSQL 16 with persistent volume, automated `pg_dump` backup script, and healthcheck.
 - **`redis`**: Redis 7 for Celery broker, JWT JTI revocation list, rate limiting, and WebSocket Pub/Sub.

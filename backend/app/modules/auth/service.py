@@ -5,6 +5,7 @@ from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ConflictError, NotFoundError, UnauthorizedError
+from app.core.middleware import get_client_ip
 from app.core.security import (
     create_access_token,
     decode_access_token,
@@ -145,7 +146,7 @@ class AuthService:
             refresh_token_hash=hash_token(new_raw_refresh),
             expires_at=new_expires,
             family_id=rec.family_id,
-            ip_address=request.client.host if (request and request.client) else rec.ip_address,
+            ip_address=get_client_ip(request) or rec.ip_address,
             user_agent=request.headers.get("user-agent") if request else rec.user_agent,
         )
         rec.revoked_at = now
@@ -321,7 +322,7 @@ class AuthService:
             user_id=user.id,
             refresh_token_hash=hash_token(raw_refresh),
             expires_at=expires_at,
-            ip_address=request.client.host if (request and request.client) else None,
+            ip_address=get_client_ip(request),
             user_agent=request.headers.get("user-agent") if request else None,
         )
         access_token, _, _ = create_access_token(

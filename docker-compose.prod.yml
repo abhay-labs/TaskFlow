@@ -1,0 +1,80 @@
+# TaskFlow Production Edge & Network Isolation Override
+# Usage (Model A - External Trusted HTTPS Ingress):
+#   EDGE_TLS_MODE=external_ingress docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+# Usage (Model B - TLS Termination at Nginx):
+#   EDGE_TLS_MODE=nginx_tls TLS_CERTS_DIR=/etc/taskflow/certs docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+
+services:
+  postgres:
+    ports: !reset []
+    networks: !override
+      - taskflow_data
+
+  redis:
+    ports: !reset []
+    networks: !override
+      - taskflow_data
+
+  minio:
+    ports: !reset []
+    networks: !override
+      - taskflow_data
+
+  minio_init:
+    networks: !override
+      - taskflow_data
+
+  backend:
+    env_file: !reset []
+    ports: !reset []
+    environment:
+      APP_ENV: production
+      DEBUG: "false"
+      EDGE_TLS_MODE: ${EDGE_TLS_MODE:?Set EDGE_TLS_MODE to external_ingress or nginx_tls}
+      PROXY_HEADERS_ENABLED: "true"
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.28.10.0/24}
+    networks: !override
+      - taskflow_data
+      - taskflow_internal
+
+  celery_worker:
+    env_file: !reset []
+    networks: !override
+      - taskflow_data
+      - taskflow_internal
+
+  frontend:
+    environment:
+      APP_ENV: production
+      EDGE_TLS_MODE: ${EDGE_TLS_MODE:?Set EDGE_TLS_MODE to external_ingress or nginx_tls}
+      BACKEND_UPSTREAM: backend:8000
+      NGINX_CLIENT_MAX_BODY_SIZE: ${NGINX_CLIENT_MAX_BODY_SIZE:-12m}
+      NGINX_TLS_CERT_FILE: /etc/nginx/certs/tls.crt
+      NGINX_TLS_KEY_FILE: /etc/nginx/certs/tls.key
+    ports: !override
+      - "${EDGE_HTTP_PORT:-80}:8080"
+      - "${EDGE_HTTPS_PORT:-443}:8443"
+    volumes:
+      - "${TLS_CERTS_DIR:-./infra/nginx/empty-certs}:/etc/nginx/certs:ro"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks: !override
+      - taskflow_edge
+      - taskflow_internal
+
+networks:
+  taskflow_edge:
+    driver: bridge
+  taskflow_internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.10.0/24
+  taskflow_data:
+    driver: bridge
+    internal: true

@@ -7,6 +7,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.core.logging import redact_sensitive
+from app.core.middleware import get_client_ip
 from app.modules.notifications.models import AuditEvent
 
 AuditOutcome = Literal["SUCCESS", "FAILURE", "DENIED"]
@@ -42,7 +43,7 @@ async def record_audit_event(
     access_token: Optional[str] = None,
 ) -> AuditEvent:
     """Append an immutable audit event with automatic sensitive-field redaction."""
-    ip_addr = request.client.host if (request and request.client) else None
+    ip_addr = get_client_ip(request)
     ua = request.headers.get("user-agent", "")[:255] if request else None
     cleaned_meta = redact_sensitive(metadata or {})
     tok = access_token or (getattr(request.state, "access_token", None) if request else None)

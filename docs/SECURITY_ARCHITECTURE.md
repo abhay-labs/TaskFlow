@@ -21,3 +21,8 @@
 
 ## 5. Secure File Uploads (MinIO)
 - Magic-byte + MIME/extension allowlist + size limit (`10 MB`), stored under randomized UUID keys in a private MinIO bucket, downloaded only after project/guest authorization with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`.
+
+## 6. Edge Reverse Proxy, TLS & Trusted Proxies (P0-B)
+- **Non-Root Edge Container:** `frontend` runs Nginx unprivileged as `uid=10001` (`8080`/`8443`) with read-only root filesystem, `cap_drop: [ALL]`, `no-new-privileges:true`, strict CSP (no `'unsafe-eval'`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and HTTPS-only HSTS.
+- **Trusted Proxy Handling:** Uvicorn `--proxy-headers` and `ProxyHeadersMiddleware` trust `X-Forwarded-For`/`X-Forwarded-Proto` exclusively from validated `TRUSTED_PROXY_IPS` CIDRs (wildcard `*` forbidden in production), isolating direct peers from IP-spoofing rate-limit bypasses.
+- **Production Network Segmentation (`docker-compose.prod.yml`):** Only `frontend` publishes host edge ports (`80`/`443`); `backend`, `postgres`, `redis`, and `minio` publish zero host ports (`postgres`/`redis`/`minio` reside on `internal: true` network `taskflow_data`).

@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 from app.core.config import get_settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import configure_logging
@@ -93,6 +94,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    if cfg.PROXY_HEADERS_ENABLED and cfg.trusted_proxy_ip_list:
+        app.add_middleware(ProxyHeadersMiddleware, trusted_hosts=cfg.trusted_proxy_ip_list)
     register_exception_handlers(app)
 
     @app.get("/health/live", tags=["Health"], summary="Application liveness probe")
