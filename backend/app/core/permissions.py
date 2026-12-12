@@ -56,6 +56,8 @@ class ProjectPermission(str, Enum):
     MODERATE_COMMENTS = "project:moderate_comments"
     VIEW_INTERNAL_COMMENTS = "project:view_internal_comments"
     ACCESS_PRIVATE_ATTACHMENTS = "project:access_private_attachments"
+    UPLOAD_ATTACHMENT = "project:upload_attachment"
+    DELETE_ATTACHMENT = "project:delete_attachment"
     MANAGE_LABELS = "project:manage_labels"
     MANAGE_COMPONENTS = "project:manage_components"
     MANAGE_CUSTOM_FIELDS = "project:manage_custom_fields"
@@ -96,14 +98,15 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.CREATE_ISSUE,
         ProjectPermission.ADD_COMMENT,  # Restricted strictly to EXTERNAL visibility on server
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
-        # Explicitly EXCLUDES EDIT_ISSUE, ASSIGN_ISSUE, ARCHIVE_ISSUE, VIEW_INTERNAL_COMMENTS,
+        ProjectPermission.UPLOAD_ATTACHMENT,  # Permitted only on assigned non-archived projects
+        # Explicitly EXCLUDES EDIT_ISSUE, ASSIGN_ISSUE, ARCHIVE_ISSUE, VIEW_INTERNAL_COMMENTS, DELETE_ATTACHMENT,
         # MANAGE_LABELS, MANAGE_COMPONENTS, MANAGE_CUSTOM_FIELDS, EDIT_PROJECT_SETTINGS, MANAGE_MEMBERS, ADMINISTER_PROJECT
     },
     "VIEWER": {
         ProjectPermission.VIEW_PROJECT,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
-        # Read-only role: cannot create, edit, assign, archive, comment, or administer
+        # Read-only role: cannot create, edit, assign, archive, comment, upload, delete attachments, or administer
     },
     "DEVELOPER": {
         ProjectPermission.VIEW_PROJECT,
@@ -114,6 +117,8 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.ADD_COMMENT,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
+        ProjectPermission.UPLOAD_ATTACHMENT,
+        ProjectPermission.DELETE_ATTACHMENT,  # Own attachments unless Lead/Admin
     },
     "PROJECT_LEAD": {
         ProjectPermission.VIEW_PROJECT,
@@ -126,6 +131,8 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.MODERATE_COMMENTS,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
+        ProjectPermission.UPLOAD_ATTACHMENT,
+        ProjectPermission.DELETE_ATTACHMENT,
         ProjectPermission.MANAGE_LABELS,
         ProjectPermission.MANAGE_COMPONENTS,
         ProjectPermission.MANAGE_CUSTOM_FIELDS,

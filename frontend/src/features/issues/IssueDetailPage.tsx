@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/features/auth/AuthContext";
+import { IssueAttachmentsPanel } from "@/features/issues/IssueAttachmentsPanel";
 import { ApiRequestError } from "@/services/api-client";
 import { stage3Api } from "@/services/stage3-api";
 import { stage4Api } from "@/services/stage4-api";
@@ -111,6 +112,8 @@ export function IssueDetailPage() {
   const canModerateComments = perms.has("project:moderate_comments") && !isArchived;
   const canViewInternalComments = perms.has("project:view_internal_comments");
   const canViewMembers = perms.has("project:view_internal_comments");
+  const canUploadAttachment = perms.has("project:upload_attachment") && !isArchived;
+  const canAccessAttachments = perms.has("project:access_private_attachments");
 
   useEffect(() => {
     setCommentVisibility(isGuest ? "EXTERNAL" : "INTERNAL");
@@ -562,6 +565,18 @@ export function IssueDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          {/* Private MinIO Attachments */}
+          {orgId && (
+            <IssueAttachmentsPanel
+              orgId={orgId}
+              issueId={issueId}
+              canUpload={canUploadAttachment}
+              canView={canAccessAttachments}
+              isArchived={isArchived}
+              onChanged={refreshIssueAll}
+            />
+          )}
 
           {/* Comments & Append-Only Activity Timeline */}
           <Card>

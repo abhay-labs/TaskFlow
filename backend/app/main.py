@@ -13,6 +13,7 @@ from app.core.middleware import RequestContextMiddleware
 from app.database.redis import close_redis, get_redis, init_redis
 from app.database.session import get_db
 from app.integrations.storage import get_storage_backend
+from app.modules.attachments.router import router as attachments_router
 from app.modules.auth.router import router as auth_router
 from app.modules.boards.router import router as boards_router
 from app.modules.comments.router import router as comments_router
@@ -149,6 +150,7 @@ def create_app() -> FastAPI:
     app.include_router(sprints_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(issues_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(comments_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(attachments_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(audit_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(ws_router, prefix=cfg.API_V1_PREFIX)
 

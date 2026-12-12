@@ -1,5 +1,6 @@
 """Central SQLAlchemy model registry for Alembic migrations."""
 
+from app.modules.attachments.models import Attachment  # noqa: F401
 from app.modules.auth.models import PasswordResetToken, User, UserSession  # noqa: F401
 from app.modules.boards.models import Board, BoardColumn, BoardMembership  # noqa: F401
 from app.modules.comments.models import IssueComment  # noqa: F401

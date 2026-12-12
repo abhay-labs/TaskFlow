@@ -106,7 +106,7 @@ services:
       dockerfile: Dockerfile
     container_name: taskflow_celery_worker
     profiles: ["core"]
-    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2 -Q celery,email
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2 -Q celery,email,file_cleanup
     env_file:
       - .env.development
     environment:

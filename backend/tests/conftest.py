@@ -99,7 +99,7 @@ async def pg_clean_db(monkeypatch) -> AsyncGenerator[AsyncEngine, None]:
         async with admin_engine.begin() as conn:
             await conn.execute(
                 text(
-                    "TRUNCATE TABLE audit_events, sprint_issues, sprints, board_memberships, "
+                    "TRUNCATE TABLE audit_events, attachments, sprint_issues, sprints, board_memberships, "
                     "board_columns, boards, issue_history, issue_comments, "
                     "issue_custom_field_values, custom_field_definitions, issue_components, "
                     "issue_labels, issue_links, issues, workflow_transitions, workflow_statuses, workflows, "

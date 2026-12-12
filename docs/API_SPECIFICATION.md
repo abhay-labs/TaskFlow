@@ -27,3 +27,9 @@
    - Scrum Sprints & Backlog: `GET /organizations/{org_id}/boards/{board_id}/backlog`, `POST .../sprints`, `POST .../sprints/allocate`, `PATCH/start/complete/cancel/statistics /organizations/{org_id}/sprints/{sprint_id}`.
 5. **WebSocket Endpoints:**
    - `WSS /api/v1/ws/subscribe?org_id=...&channel=...&token=...` (Updated in Stage 4 with `board:<uuid>` visibility/membership ACLs, Redis Pub/Sub `taskflow:ws:events`, ping/pong heartbeat, and server-side `GUEST` filtering of `INTERNAL` visibility events)
+6. **Issue Attachments & Private Object Storage (Live in Stage 5A — see `ATTACHMENT_STORAGE_DESIGN.md`):**
+   - `POST /organizations/{org_id}/issues/{issue_id}/attachments` (multipart upload validated via magic bytes, allowlisted extensions/MIME, filename sanitization, max size, and Redis per-user upload rate limit)
+   - `GET /organizations/{org_id}/issues/{issue_id}/attachments` (authorized project attachment list with `can_delete` & guest email redaction)
+   - `GET /organizations/{org_id}/attachments/{attachment_id}/presigned-url` (short-lived S3/MinIO presigned URL issued post-authorization)
+   - `GET /organizations/{org_id}/attachments/{attachment_id}/download?mode=stream|presigned` (authorized stream with `nosniff` + `Content-Disposition: attachment`, or presigned JSON)
+   - `DELETE /organizations/{org_id}/attachments/{attachment_id}` (role/ownership check, soft-delete + history/audit event + async Celery `file_cleanup` purge)

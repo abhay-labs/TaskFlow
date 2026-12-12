@@ -1,15 +1,19 @@
 import asyncio
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import Optional
 import uuid
+import anyio
 import redis as sync_redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
+from app.database.base import utc_now
 from app.database.session import clear_tenant_context, set_tenant_context
 from app.integrations.email import EmailMessage, get_email_backend, get_email_backend_override
+from app.integrations.storage import get_storage_backend, get_storage_backend_override
+from app.modules.attachments.models import Attachment
 from app.integrations.email_templates import (
     InvitationKind,
     build_invitation_accept_url,
@@ -201,5 +205,153 @@ def dispatch_invitation_email(
         logger.warning(
             "Unable to enqueue invitation email id=%s: %s",
             invitation_id,
+            type(exc).__name__,
+        )
+
+
+async def execute_attachment_object_cleanup(
+    organization_id: str,
+    attachment_id: str,
+    *,
+    mode: str = "deleted",
+    database_url: str | None = None,
+) -> dict:
+    """Idempotently purge deleted or abandoned attachment objects inside tenant RLS context."""
+    parsed_org_id = uuid.UUID(str(organization_id))
+    parsed_att_id = uuid.UUID(str(attachment_id))
+    settings = get_settings()
+    target_url = database_url or settings.DATABASE_URL
+    task_engine = create_async_engine(target_url, poolclass=NullPool)
+    session_factory = async_sessionmaker(bind=task_engine, class_=AsyncSession, expire_on_commit=False)
+    try:
+        async with session_factory() as session:
+            try:
+                await set_tenant_context(session, parsed_org_id)
+                att = (
+                    await session.execute(
+                        select(Attachment).where(
+                            Attachment.id == parsed_att_id,
+                            Attachment.organization_id == parsed_org_id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if att is None:
+                    return {"status": "not_found", "purged": False, "attachment_id": str(parsed_att_id)}
+                if att.status == "PURGED":
+                    return {"status": "already_purged", "purged": True, "attachment_id": str(parsed_att_id)}
+                expected_status = "DELETED" if mode == "deleted" else "PENDING"
+                if att.status != expected_status:
+                    return {
+                        "status": f"skipped_status_{att.status}",
+                        "purged": False,
+                        "attachment_id": str(parsed_att_id),
+                    }
+
+                storage = get_storage_backend()
+                await anyio.to_thread.run_sync(storage.delete_object, att.storage_key)
+
+                att.status = "PURGED"
+                att.deleted_at = att.deleted_at or utc_now()
+                await session.commit()
+                return {
+                    "status": "purged",
+                    "purged": True,
+                    "attachment_id": str(parsed_att_id),
+                }
+            finally:
+                await clear_tenant_context(session)
+    finally:
+        await task_engine.dispose()
+
+
+async def execute_abandoned_uploads_cleanup(
+    organization_id: str,
+    *,
+    ttl_seconds: Optional[int] = None,
+    database_url: str | None = None,
+) -> dict:
+    """Sweep stale PENDING uploads within one organization's RLS context."""
+    parsed_org_id = uuid.UUID(str(organization_id))
+    settings = get_settings()
+    effective_ttl = ttl_seconds if ttl_seconds is not None else settings.UPLOAD_ABANDONED_TTL_SECONDS
+    cutoff = utc_now() - timedelta(seconds=effective_ttl)
+    target_url = database_url or settings.DATABASE_URL
+    task_engine = create_async_engine(target_url, poolclass=NullPool)
+    session_factory = async_sessionmaker(bind=task_engine, class_=AsyncSession, expire_on_commit=False)
+    purged_ids: list[str] = []
+    failed_ids: list[str] = []
+    try:
+        async with session_factory() as session:
+            try:
+                await set_tenant_context(session, parsed_org_id)
+                stale_rows = (
+                    await session.execute(
+                        select(Attachment).where(
+                            Attachment.organization_id == parsed_org_id,
+                            Attachment.status == "PENDING",
+                            Attachment.created_at < cutoff,
+                        )
+                    )
+                ).scalars().all()
+                storage = get_storage_backend()
+                for row in stale_rows:
+                    try:
+                        await anyio.to_thread.run_sync(storage.delete_object, row.storage_key)
+                        row.status = "PURGED"
+                        row.deleted_at = row.deleted_at or utc_now()
+                        purged_ids.append(str(row.id))
+                    except Exception:
+                        logger.exception("Failed purging abandoned upload %s", row.id)
+                        failed_ids.append(str(row.id))
+                await session.commit()
+                return {
+                    "organization_id": str(parsed_org_id),
+                    "purged_count": len(purged_ids),
+                    "purged_ids": purged_ids,
+                    "failed_ids": failed_ids,
+                }
+            finally:
+                await clear_tenant_context(session)
+    finally:
+        await task_engine.dispose()
+
+
+@celery_app.task(
+    name="taskflow.files.cleanup_deleted_attachment",
+    bind=True,
+    max_retries=5,
+    default_retry_delay=15,
+)
+def cleanup_deleted_attachment_task(self, organization_id: str, attachment_id: str, mode: str = "deleted") -> dict:
+    """Celery task removing deleted/abandoned binary objects from MinIO/S3 idempotently."""
+    try:
+        return asyncio.run(
+            execute_attachment_object_cleanup(organization_id, attachment_id, mode=mode)
+        )
+    except Exception as exc:
+        if self.request.retries >= self.max_retries:
+            logger.error("Attachment cleanup permanently failed for %s: %s", attachment_id, exc)
+            raise
+        raise self.retry(exc=exc, countdown=min(300, 15 * (2**self.request.retries)))
+
+
+@celery_app.task(name="taskflow.files.cleanup_abandoned_uploads")
+def cleanup_abandoned_uploads_task(organization_id: str, ttl_seconds: Optional[int] = None) -> dict:
+    """Celery task cleaning up stale PENDING uploads for an organization."""
+    return asyncio.run(
+        execute_abandoned_uploads_cleanup(organization_id, ttl_seconds=ttl_seconds)
+    )
+
+
+def dispatch_attachment_cleanup(organization_id: str, attachment_id: str, *, mode: str = "deleted") -> None:
+    """Enqueue attachment binary cleanup on Celery `file_cleanup` queue."""
+    if get_storage_backend_override() is not None:
+        return
+    try:
+        cleanup_deleted_attachment_task.delay(str(organization_id), str(attachment_id), mode=mode)
+    except Exception as exc:
+        logger.warning(
+            "Unable to enqueue attachment cleanup id=%s: %s",
+            attachment_id,
             type(exc).__name__,
         )

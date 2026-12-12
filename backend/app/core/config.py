@@ -34,13 +34,25 @@ class Settings(BaseSettings):
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/2"
 
     # S3-Compatible Object Storage (MinIO / AWS S3)
+    STORAGE_BACKEND: Literal["s3", "memory"] = "s3"
     STORAGE_ENDPOINT_URL: Optional[str] = "http://localhost:9000"
+    STORAGE_PUBLIC_ENDPOINT_URL: Optional[str] = None
     STORAGE_ACCESS_KEY: str = "taskflow_minio"
     STORAGE_SECRET_KEY: str = "taskflow_minio_secret"
     STORAGE_BUCKET: str = "taskflow-attachments"
     STORAGE_REGION: str = "us-east-1"
     STORAGE_SECURE: bool = False
     MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024
+    ATTACHMENT_PRESIGN_EXPIRY_SECONDS: int = 120
+    UPLOAD_ABANDONED_TTL_SECONDS: int = 3600
+    ATTACHMENT_ALLOWED_EXTENSIONS: str = ".png,.jpg,.jpeg,.gif,.webp,.pdf,.txt,.csv,.md,.json,.zip,.docx,.xlsx"
+    ATTACHMENT_ALLOWED_MIME_TYPES: str = (
+        "image/png,image/jpeg,image/gif,image/webp,application/pdf,"
+        "text/plain,text/csv,text/markdown,application/json,application/zip,"
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document,"
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    RATE_LIMIT_UPLOAD_PER_MIN: int = 20
 
     # Security & JWT
     JWT_SECRET_KEY: str = "taskflow-dev-secret-key-at-least-32-chars-long"
@@ -84,6 +96,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def allowed_attachment_extensions(self) -> set[str]:
+        return {e.strip().lower() for e in self.ATTACHMENT_ALLOWED_EXTENSIONS.split(",") if e.strip()}
+
+    @property
+    def allowed_attachment_mime_types(self) -> set[str]:
+        return {m.strip().lower() for m in self.ATTACHMENT_ALLOWED_MIME_TYPES.split(",") if m.strip()}
 
     @field_validator("JWT_SECRET_KEY")
     @classmethod

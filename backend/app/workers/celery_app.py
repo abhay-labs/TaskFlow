@@ -21,6 +21,7 @@ celery_app.conf.update(
     task_default_queue="celery",
     task_routes={
         "taskflow.email.*": {"queue": "email"},
+        "taskflow.files.*": {"queue": "file_cleanup"},
     },
 )
 
