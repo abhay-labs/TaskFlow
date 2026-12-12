@@ -39,7 +39,7 @@ services:
       retries: 10
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:latest
     container_name: taskflow_minio
     profiles: ["core"]
     restart: unless-stopped
@@ -54,13 +54,13 @@ services:
       - taskflow_miniodata:/data
     mem_limit: 256m
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   minio_init:
-    image: minio/mc:latest
+    image: pgsty/mc:latest
     container_name: taskflow_minio_init
     profiles: ["core"]
     depends_on:
@@ -83,6 +83,7 @@ services:
       - .env.development
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-taskflow_app}:${POSTGRES_APP_PASSWORD:-taskflow_app_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
+      SUPERADMIN_DATABASE_URL: postgresql+asyncpg://taskflow_superadmin:taskflow_superadmin_dev_password@postgres:5432/${POSTGRES_DB:-taskflow}
       MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-taskflow_migrator}:${POSTGRES_PASSWORD:-taskflow_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
@@ -110,6 +111,7 @@ services:
       - .env.development
     environment:
       DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-taskflow_app}:${POSTGRES_APP_PASSWORD:-taskflow_app_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
+      SUPERADMIN_DATABASE_URL: postgresql+asyncpg://taskflow_superadmin:taskflow_superadmin_dev_password@postgres:5432/${POSTGRES_DB:-taskflow}
       REDIS_URL: redis://redis:6379/0
       CELERY_BROKER_URL: redis://redis:6379/1
       CELERY_RESULT_BACKEND: redis://redis:6379/2
