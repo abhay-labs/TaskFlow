@@ -104,6 +104,15 @@ async def pg_clean_db(monkeypatch) -> AsyncGenerator[AsyncEngine, None]:
                     "organization_settings, organizations, password_reset_tokens, user_sessions, users CASCADE"
                 )
             )
+            await conn.execute(text("SET LOCAL ROLE taskflow_rls_fn"))
+            await conn.execute(
+                text(
+                    "INSERT INTO internal_security.auth_secrets (key_id, hmac_secret, is_active) "
+                    "VALUES ('primary', :secret, true) "
+                    "ON CONFLICT (key_id) DO UPDATE SET hmac_secret = EXCLUDED.hmac_secret, is_active = true"
+                ),
+                {"secret": get_settings().JWT_SECRET_KEY},
+            )
 
     await _truncate()
     try:

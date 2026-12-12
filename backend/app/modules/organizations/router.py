@@ -46,11 +46,14 @@ async def create_organization(
 
 @router.get("/organizations", response_model=list[OrganizationRead])
 async def list_organizations(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[OrganizationRead]:
     service = OrganizationService(db)
-    return await service.list_organizations_for_user(current_user)
+    return await service.list_organizations_for_user(
+        current_user, access_token=request.state.access_token
+    )
 
 
 @router.get("/organizations/{org_id}", response_model=OrganizationRead)

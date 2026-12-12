@@ -39,11 +39,13 @@ async def record_audit_event(
     outcome: AuditOutcome = "SUCCESS",
     request: Optional[Request] = None,
     metadata: Optional[dict[str, Any]] = None,
+    access_token: Optional[str] = None,
 ) -> AuditEvent:
     """Append an immutable audit event with automatic sensitive-field redaction."""
     ip_addr = request.client.host if (request and request.client) else None
     ua = request.headers.get("user-agent", "")[:255] if request else None
     cleaned_meta = redact_sensitive(metadata or {})
+    tok = access_token or (getattr(request.state, "access_token", None) if request else None)
 
     dialect_name = db.bind.dialect.name if db.bind else ""
     if organization_id is None and dialect_name == "postgresql":
@@ -55,10 +57,11 @@ async def record_audit_event(
             await db.execute(
                 text(
                     "SELECT public.tf_insert_global_audit_event("
-                    "CAST(:actor_id AS uuid), :action, :resource_type, :resource_id, "
+                    ":access_token, CAST(:actor_id AS uuid), :action, :resource_type, :resource_id, "
                     ":outcome, :ip_address, :user_agent, CAST(:metadata_json AS jsonb))"
                 ),
                 {
+                    "access_token": tok,
                     "actor_id": str(actor_id) if actor_id is not None else None,
                     "action": action,
                     "resource_type": resource_type,

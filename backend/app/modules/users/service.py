@@ -7,6 +7,7 @@ from app.core.config import get_settings
 from app.core.exceptions import AppError, ForbiddenError, NotFoundError
 from app.core.permissions import get_org_permissions_for_role
 from app.database.redis import get_redis
+from app.database.session import superadmin_session_scope
 from app.modules.auth.models import User
 from app.modules.auth.repository import AuthRepository
 from app.modules.notifications.audit import record_audit_event
@@ -41,15 +42,15 @@ class UserService:
         await self.db.refresh(user)
         return user
 
-    async def list_user_memberships(self, user_id: uuid.UUID) -> list[UserOrgMembershipRead]:
+    async def list_user_memberships(self, access_token: str) -> list[UserOrgMembershipRead]:
         rows = (
             await self.db.execute(
                 text(
                     "SELECT membership_id, organization_id, organization_name, organization_slug, "
                     "organization_status, role, membership_status, joined_at "
-                    "FROM public.tf_list_user_memberships(CAST(:uid AS uuid))"
+                    "FROM public.tf_list_my_memberships(:access_token)"
                 ),
-                {"uid": str(user_id)},
+                {"access_token": access_token},
             )
         ).mappings().all()
         return [
@@ -131,15 +132,30 @@ class UserService:
                     "1",
                 )
 
-        await record_audit_event(
-            self.db,
-            action="USER_ACTIVATED" if is_active else "USER_DEACTIVATED",
-            resource_type="user",
-            resource_id=str(user.id),
-            actor_id=actor.id,
-            request=request,
-            metadata={"is_active": is_active},
-        )
         await self.db.commit()
         await self.db.refresh(user)
+
+        import json
+        tok = getattr(request.state, "access_token", None) if request else None
+        ip_addr = request.client.host if (request and request.client) else None
+        ua = request.headers.get("user-agent", "")[:255] if request else None
+        async with superadmin_session_scope() as sa_db:
+            await sa_db.execute(
+                text(
+                    "SELECT public.tf_sa_insert_global_audit_event("
+                    ":access_token, :action, :resource_type, :resource_id, "
+                    ":outcome, :ip_address, :user_agent, CAST(:metadata_json AS jsonb))"
+                ),
+                {
+                    "access_token": tok,
+                    "action": "USER_ACTIVATED" if is_active else "USER_DEACTIVATED",
+                    "resource_type": "user",
+                    "resource_id": str(user.id),
+                    "outcome": "SUCCESS",
+                    "ip_address": ip_addr,
+                    "user_agent": ua,
+                    "metadata_json": json.dumps({"is_active": is_active}),
+                },
+            )
+            await sa_db.commit()
         return user

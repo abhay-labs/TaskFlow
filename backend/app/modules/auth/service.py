@@ -48,6 +48,7 @@ class AuthService:
             actor_id=user.id,
             request=request,
             metadata={"session_id": str(session_row.id)},
+            access_token=access_token,
         )
         await self.db.commit()
         await self.db.refresh(user)
@@ -92,6 +93,7 @@ class AuthService:
             resource_id=str(session_row.id),
             actor_id=user.id,
             request=request,
+            access_token=access_token,
         )
         await self.db.commit()
         return user, access_token, refresh_token
@@ -213,7 +215,6 @@ class AuthService:
             raise UnauthorizedError("Current password is incorrect", code="invalid_password")
 
         user.password_hash = hash_password(new_password)
-        await self.repo.revoke_all_user_sessions(user.id)
         await record_audit_event(
             self.db,
             action="PASSWORD_CHANGED",
@@ -222,6 +223,7 @@ class AuthService:
             actor_id=user.id,
             request=request,
         )
+        await self.repo.revoke_all_user_sessions(user.id)
         await self.db.commit()
 
     async def request_password_reset(
@@ -291,13 +293,6 @@ class AuthService:
         session_row = await self.repo.get_session_by_id(session_id, user.id)
         if session_row is None:
             raise NotFoundError("Session not found", code="session_not_found")
-        await self.repo.revoke_session_family(session_row.family_id)
-        redis = await get_redis()
-        await redis.setex(
-            f"taskflow:revoked_sid:{session_row.id}",
-            self.settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            "1",
-        )
         await record_audit_event(
             self.db,
             action="SESSION_REVOKED",
@@ -305,6 +300,13 @@ class AuthService:
             resource_id=str(session_id),
             actor_id=user.id,
             request=request,
+        )
+        await self.repo.revoke_session_family(session_row.family_id)
+        redis = await get_redis()
+        await redis.setex(
+            f"taskflow:revoked_sid:{session_row.id}",
+            self.settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            "1",
         )
         await self.db.commit()
 

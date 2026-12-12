@@ -6,9 +6,10 @@
 
 ## 2. Three-Layer Tenant Isolation & Hardened PostgreSQL RLS
 - FastAPI dependency enforcement (`require_org_access` / `require_project_access`) + Repository `organization_id` filters + PostgreSQL RLS (`ENABLE` + `FORCE ROW LEVEL SECURITY`) using transaction-scoped `SET LOCAL app.current_org_id` under dedicated `taskflow_app` role (`NOBYPASSRLS`).
-- **No Custom-GUC RLS Bypass:** `app.rls_bypass` and `app.allow_global_audit_insert` were removed from all RLS policies (`0003_stage2_rls_hardening.py`). Runtime role `taskflow_app` cannot enable unrestricted cross-tenant access.
-- **Dedicated Privileged Path:** Cross-tenant Super Admin operations (`POST /organizations`, cross-org `GET /organizations`) require `user.is_superadmin`, audit logging (`SUPERADMIN_ORG_DIRECTORY_READ`), and an isolated `NullPool` `taskflow_superadmin` session executing strictly scoped `SECURITY DEFINER` routines (`tf_sa_*`, `REVOKE ALL` from `taskflow_app`).
-- Missing or invalid `app.current_org_id` fails closed; `audit_events` denies `UPDATE`/`DELETE` to `taskflow_app` via SQL `REVOKE`.
+- **No Custom-GUC RLS Bypass:** `app.rls_bypass` and `app.allow_global_audit_insert` were removed from all RLS policies (`0003_stage2_rls_hardening`). Runtime role `taskflow_app` cannot enable unrestricted cross-tenant access.
+- **Cryptographic Principal Binding in `SECURITY DEFINER` Functions (`0004_stage2_fn_auth_hardening`):** Cross-org bootstrap functions (`tf_list_my_memberships`, `tf_list_my_projects`), authenticated global audit logs, and `tf_sa_*` Super Admin routines do not trust caller-supplied `user_id` arguments or user-settable GUCs; they cryptographically verify the HS256 JWT + active `user_sessions` state inside PostgreSQL against `internal_security.auth_secrets` (inaccessible to runtime roles). Global audit writes by `taskflow_app` reject non-auth actions (`42501`), and invitation lookups enforce `^[0-9a-f]{64}$`.
+- **Dedicated Privileged Path:** Cross-tenant Super Admin operations (`POST /organizations`, cross-org `GET /organizations`, user activation/deactivation audit) require `user.is_superadmin`, atomic audit logging, and an isolated `NullPool` `taskflow_superadmin` session executing `tf_sa_*` routines (`REVOKE ALL` from `taskflow_app`).
+- Missing or invalid `app.current_org_id` fails closed; `audit_events` denies `UPDATE`/`DELETE` to `taskflow_app` and `taskflow_superadmin` via SQL `REVOKE`.
 
 ## 3. External Guest Restrictions (Backend-Enforced)
 - `GUEST` users are isolated to explicitly invited projects via `project_memberships` and single-use expiring `project_invitations`.

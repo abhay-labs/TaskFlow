@@ -61,11 +61,12 @@ class OrganizationService:
             raise ForbiddenError("Only Super Admins can create organizations")
 
         # Check global slug uniqueness via dedicated audited Super Admin DB role (taskflow_superadmin)
+        tok = getattr(request.state, "access_token", None) if request else None
         async with superadmin_session_scope() as sa_db:
             slug_taken = (
                 await sa_db.execute(
-                    text("SELECT public.tf_sa_org_slug_exists(:slug)"),
-                    {"slug": payload.slug.strip().lower()},
+                    text("SELECT public.tf_sa_org_slug_exists(:access_token, :slug)"),
+                    {"access_token": tok, "slug": payload.slug.strip().lower()},
                 )
             ).scalar_one()
         if slug_taken:
@@ -117,39 +118,34 @@ class OrganizationService:
         await self.db.commit()
         return out
 
-    async def list_organizations_for_user(self, user: User) -> list[OrganizationRead]:
+    async def list_organizations_for_user(
+        self, user: User, *, access_token: str
+    ) -> list[OrganizationRead]:
         mem_rows = (
             await self.db.execute(
                 text(
                     "SELECT organization_id, organization_name, organization_slug, "
                     "organization_status, org_description, created_by_id, org_created_at, "
                     "org_updated_at, role "
-                    "FROM public.tf_list_user_memberships(CAST(:uid AS uuid))"
+                    "FROM public.tf_list_my_memberships(:access_token)"
                 ),
-                {"uid": str(user.id)},
+                {"access_token": access_token},
             )
         ).mappings().all()
 
         if user.is_superadmin:
             role_by_org = {r["organization_id"]: r["role"] for r in mem_rows}
-            await record_audit_event(
-                self.db,
-                action="SUPERADMIN_ORG_DIRECTORY_READ",
-                resource_type="organization",
-                actor_id=user.id,
-                organization_id=None,
-            )
-            await self.db.commit()
-
             async with superadmin_session_scope() as sa_db:
                 org_rows = (
                     await sa_db.execute(
                         text(
                             "SELECT id, name, slug, description, status, created_by_id, "
-                            "created_at, updated_at FROM public.tf_sa_list_all_organizations()"
-                        )
+                            "created_at, updated_at FROM public.tf_sa_list_all_organizations(:access_token)"
+                        ),
+                        {"access_token": access_token},
                     )
                 ).mappings().all()
+                await sa_db.commit()
             return [
                 OrganizationRead(
                     id=r["id"],

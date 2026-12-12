@@ -36,11 +36,12 @@ async def update_me(
 
 @router.get("/me/memberships", response_model=list[UserOrgMembershipRead])
 async def get_my_memberships(
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    _current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[UserOrgMembershipRead]:
     service = UserService(db)
-    return await service.list_user_memberships(current_user.id)
+    return await service.list_user_memberships(request.state.access_token)
 
 
 @router.get("", response_model=PaginatedUsersResponse)

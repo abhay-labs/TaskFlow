@@ -137,15 +137,15 @@ class ProjectFoundationService:
             results.append(item)
         return results
 
-    async def list_my_assigned_projects(self, user: User) -> list[AssignedProjectRead]:
+    async def list_my_assigned_projects(self, access_token: str) -> list[AssignedProjectRead]:
         rows = (
             await self.db.execute(
                 text(
                     "SELECT project_id, organization_id, key, name, description, is_archived, "
                     "created_at, updated_at, project_role, organization_name, organization_slug, org_role "
-                    "FROM public.tf_list_user_projects(CAST(:uid AS uuid))"
+                    "FROM public.tf_list_my_projects(:access_token)"
                 ),
-                {"uid": str(user.id)},
+                {"access_token": access_token},
             )
         ).mappings().all()
         out = []

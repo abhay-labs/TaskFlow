@@ -34,11 +34,12 @@ router = APIRouter(tags=["Projects & Guests Foundation"])
 
 @router.get("/users/me/projects", response_model=list[AssignedProjectRead])
 async def list_my_assigned_projects(
-    current_user: User = Depends(get_current_user),
+    request: Request,
+    _current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[AssignedProjectRead]:
     service = ProjectFoundationService(db)
-    return await service.list_my_assigned_projects(current_user)
+    return await service.list_my_assigned_projects(request.state.access_token)
 
 
 @router.post(
