@@ -24,6 +24,7 @@ from app.modules.organizations.models import (
 from app.modules.projects.dependencies import ProjectContext, get_effective_project_permissions
 from app.modules.projects.models import Component, Label, Project, ProjectInvitation, ProjectMembership
 from app.modules.workflows.service import WorkflowService
+from app.workers.tasks import dispatch_invitation_email
 from app.modules.projects.schemas import (
     AssignedProjectRead,
     ComponentCreateRequest,
@@ -713,6 +714,16 @@ class ProjectFoundationService:
         if self.settings.APP_ENV in ("development", "test"):
             out.invitation_token = raw_token
         await self.db.commit()
+        dispatch_invitation_email(
+            invitation_id=str(inv.id),
+            invitation_kind="guest" if inv.role == "GUEST" else "project",
+            recipient_email=inv.email,
+            target_name=pctx.project.name,
+            inviter_name=pctx.org_ctx.user.full_name,
+            assigned_role=inv.role,
+            raw_token=raw_token,
+            expires_at=inv.expires_at,
+        )
         return out
 
     async def list_invitations(self, pctx: ProjectContext) -> list[ProjectInviteRead]:

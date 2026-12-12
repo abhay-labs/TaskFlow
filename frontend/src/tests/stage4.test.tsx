@@ -480,7 +480,7 @@ describe("Stage 4 Workflow, Kanban, Scrum & WebSocket UI", () => {
       expect(screen.getByRole("button", { name: /Backlog & Sprints/i })).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole("button", { name: /Backlog & Sprints/i }));
+    await user.click(screen.getByRole("button", { name: /^Backlog & Sprints$/i }));
 
     await waitFor(() => {
       expect(screen.getByTestId("sprint-card-Sprint 1")).toBeInTheDocument();

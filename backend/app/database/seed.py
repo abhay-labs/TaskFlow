@@ -1,57 +1,53 @@
 import asyncio
 import os
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
-from app.core.security import hash_password
-from app.modules.auth.models import User
+from app.modules.auth.bootstrap import bootstrap_primary_superadmin
 
 
 async def seed_initial_superadmin() -> tuple[str, str, bool]:
-    """Idempotently create an initial SUPER_ADMIN user in the configured PostgreSQL database.
+    """Idempotently bootstrap the configured primary SUPER_ADMIN user.
 
-    Returns (email, full_name, created_new).
+    Never embeds or assigns a default password in production, and never silently
+    assigns a default password for first-time primary Super Admin creation unless
+    explicitly supplied via `TASKFLOW_BOOTSTRAP_SUPERADMIN_PASSWORD` (or
+    `TASKFLOW_SEED_PASSWORD` in non-production dev).
     """
     settings = get_settings()
     if settings.APP_ENV == "production" and not os.environ.get("TASKFLOW_ALLOW_PROD_SEED"):
-        raise RuntimeError("Refusing to run default dev seed in production without TASKFLOW_ALLOW_PROD_SEED=1")
+        raise RuntimeError(
+            "Refusing to run seed in production without TASKFLOW_ALLOW_PROD_SEED=1"
+        )
 
-    email = os.environ.get("TASKFLOW_SEED_EMAIL", "admin@taskflow.io").strip().lower()
-    password = os.environ.get("TASKFLOW_SEED_PASSWORD", "TaskFlowAdmin123")
-    full_name = os.environ.get("TASKFLOW_SEED_NAME", "TaskFlow Super Admin").strip()
+    email = (
+        os.environ.get("TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL")
+        or settings.TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL
+        or os.environ.get("TASKFLOW_SEED_EMAIL")
+        or ""
+    ).strip().lower()
+    if not email:
+        raise RuntimeError(
+            "TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL must be configured before running bootstrap seed"
+        )
+
+    password = os.environ.get("TASKFLOW_BOOTSTRAP_SUPERADMIN_PASSWORD") or os.environ.get(
+        "TASKFLOW_SEED_PASSWORD"
+    )
+    full_name = os.environ.get("TASKFLOW_SEED_NAME", "Primary Super Admin").strip()
 
     engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
     session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
     try:
         async with session_factory() as db:
-            existing = (
-                await db.execute(select(User).where(User.email == email))
-            ).scalar_one_or_none()
-            if existing is not None:
-                changed = False
-                if not existing.is_superadmin:
-                    existing.is_superadmin = True
-                    changed = True
-                if not existing.is_active:
-                    existing.is_active = True
-                    changed = True
-                if changed:
-                    await db.commit()
-                return email, existing.full_name, False
-
-            user = User(
+            user, created = await bootstrap_primary_superadmin(
+                db,
                 email=email,
+                password=password,
                 full_name=full_name,
-                password_hash=hash_password(password),
-                job_title="Platform Super Administrator",
-                is_active=True,
-                is_superadmin=True,
-                auth_provider="local",
+                verified_email_ownership=True,
             )
-            db.add(user)
-            await db.commit()
-            return email, full_name, True
+            return user.email, user.full_name, created
     finally:
         await engine.dispose()
 

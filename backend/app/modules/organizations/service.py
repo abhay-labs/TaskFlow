@@ -42,6 +42,7 @@ from app.modules.organizations.schemas import (
 )
 from app.modules.projects.models import ProjectMembership
 from app.modules.teams.models import Team, TeamMember
+from app.workers.tasks import dispatch_invitation_email
 
 
 class OrganizationService:
@@ -482,6 +483,7 @@ class OrganizationService:
             if not settings_row.allow_guest_invites:
                 raise ForbiddenError("Guest invitations are disabled in organization settings")
 
+        team: Optional[Team] = None
         if payload.team_id is not None:
             if payload.role == "GUEST":
                 raise AppError("Guests cannot be added to internal organization teams")
@@ -525,6 +527,17 @@ class OrganizationService:
         if self.settings.APP_ENV in ("development", "test"):
             out.invitation_token = raw_token
         await self.db.commit()
+        dispatch_invitation_email(
+            invitation_id=str(inv.id),
+            invitation_kind="team" if team is not None else "organization",
+            recipient_email=inv.email,
+            target_name=ctx.organization.name,
+            inviter_name=ctx.user.full_name,
+            assigned_role=inv.role,
+            raw_token=raw_token,
+            expires_at=inv.expires_at,
+            team_name=team.name if team is not None else None,
+        )
         return out
 
     async def list_invitations(self, ctx: OrganizationContext) -> list[OrganizationInviteRead]:

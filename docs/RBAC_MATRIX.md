@@ -15,6 +15,8 @@ TaskFlow enforces **two-tier authorization** in backend FastAPI dependencies (`a
 | Manage Global Custom Fields & Workflows | Yes | Yes | No | No |
 | Create Organizations | **Super Admin Only** (ADR-003) | No | No | No |
 
+*Note:* **Global Super Admin** (`users.is_superadmin = true`, bootstrapped securely via `TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL`) is a platform-wide role separate from `ORG_OWNER`, `ORG_ADMIN`, and `PROJECT_ADMIN`; it does not grant silent organization ownership or bypass PostgreSQL tenant RLS on user tables.
+
 ## 2. Project-Level Roles
 | Capability | `PROJECT_ADMIN` | `PROJECT_LEAD` | `DEVELOPER` | `VIEWER` | `GUEST` (Max Effective Role) |
 | :--- | :---: | :---: | :---: | :---: | :---: |

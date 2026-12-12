@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     APP_ENV: Literal["development", "test", "production"] = "development"
     DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
+    APP_BASE_URL: str = "http://localhost:5173"
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     LOG_LEVEL: str = "INFO"
 
@@ -54,6 +55,22 @@ class Settings(BaseSettings):
     RATE_LIMIT_REGISTER_PER_MIN: int = 5
     RATE_LIMIT_FORGOT_PER_MIN: int = 5
 
+    # Primary Super Admin Bootstrap Configuration
+    TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL: Optional[str] = None
+    BOOTSTRAP_SUPERADMIN_REQUIRE_VERIFIED_EMAIL: bool = True
+
+    # Outbound Email / Invitation SMTP Configuration
+    EMAIL_BACKEND: Literal["smtp", "memory", "disabled"] = "smtp"
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "abhayjaiswal919@gmail.com"
+    SMTP_FROM_NAME: str = "TaskFlow"
+    SMTP_REPLY_TO: str = "abhayjaiswal919@gmail.com"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+
     # Future OIDC Configuration (Keycloak / Microsoft Entra ID / Okta)
     OIDC_ENABLED: bool = False
     OIDC_PROVIDER_NAME: Optional[str] = None
@@ -74,6 +91,14 @@ class Settings(BaseSettings):
         if len(value) < 32:
             raise ValueError("JWT_SECRET_KEY must be at least 32 characters")
         return value
+
+    @field_validator("TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL")
+    @classmethod
+    def normalize_bootstrap_email(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        clean = value.strip().lower()
+        return clean or None
 
 
 @lru_cache

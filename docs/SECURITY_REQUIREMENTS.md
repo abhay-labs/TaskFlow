@@ -23,3 +23,7 @@
 ## 5. Immutable Audit & History Logging
 - Security-sensitive operations append immutable `audit_events` records with `actor_id`, `ip_address`, `resource_id`, and `metadata_json`, and Stage 3 issue lifecycle events append immutable `issue_history` rows in the same DB transaction.
 - Both `audit_events` and `issue_history` revoke `UPDATE` and `DELETE` from runtime database roles (`taskflow_app`, `taskflow_superadmin`), enforce fail-closed PostgreSQL RLS, and isolate `INTERNAL` comment history entries from external `GUEST` users server-side.
+
+## 6. Primary Super Admin Bootstrap & Invitation Email Controls
+- Primary Super Admin activation (`TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL`) requires explicit verified email ownership or trusted administrative CLI attestation; public registration (`/auth/register`) and profile updates (`PATCH /users/me`) never grant or modify `is_superadmin` or email identity.
+- Outbound invitation emails never log raw tokens or SMTP credentials (`smtp_password`, `invitation_token`, `bootstrap_token` redacted in [logging.py](file:///E:/taskflow/backend/app/core/logging.py)), use single-use SHA-256 hashed tokens, and verify recipient email + active tenant authorization upon acceptance.

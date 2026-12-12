@@ -12,7 +12,7 @@
 2. **Organizations, Teams, Permissions & Audit (`/api/v1/organizations/*`, `/api/v1/invitations/*`) — Live in Stage 2:**
    - `POST /organizations` (Super Admin only), `GET /organizations`, `GET/PATCH /organizations/{org_id}`, `PATCH /organizations/{org_id}/status` (`ACTIVE`/`SUSPENDED`), `GET/PATCH /organizations/{org_id}/settings`.
    - `GET/POST/PATCH/DELETE /organizations/{org_id}/members`, `POST /organizations/{org_id}/transfer-ownership`.
-   - `GET/POST/DELETE /organizations/{org_id}/invitations`, `POST /invitations/organizations/{token}/accept`.
+   - `GET/POST/DELETE /organizations/{org_id}/invitations`, `POST /invitations/organizations/{token}/accept` (dispatches async invitation email via Celery `email` queue from `TaskFlow <abhayjaiswal919@gmail.com>`).
    - `GET/POST/GET-detail/PATCH/DELETE /organizations/{org_id}/teams` and `POST/DELETE /organizations/{org_id}/teams/{team_id}/members`.
    - `GET /organizations/{org_id}/permissions` (live RBAC matrix) & `GET /organizations/{org_id}/audit-logs` (append-only, paginated).
 3. **Projects, Issues, Metadata & External Guest Access (Live in Stage 3):**
