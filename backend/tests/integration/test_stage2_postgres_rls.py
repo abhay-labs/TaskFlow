@@ -95,7 +95,7 @@ async def test_postgres_rls_roles_policies_and_function_acls(pg_clean_db: AsyncE
                 text("SELECT tablename, qual, with_check FROM pg_policies WHERE schemaname = 'public'")
             )
         ).all()
-        assert len(policies) == 33
+        assert len(policies) == 34
         for tbl, qual, with_check in policies:
             assert "rls_bypass" not in (qual or ""), f"Unsafe rls_bypass in {tbl}"
             assert "rls_bypass" not in (with_check or ""), f"Unsafe rls_bypass in {tbl}"

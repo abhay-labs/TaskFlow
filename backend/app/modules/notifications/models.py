@@ -36,6 +36,14 @@ OUTBOX_STATUSES: tuple[str, ...] = (
     "DEAD_LETTER",
 )
 
+EMAIL_DELIVERY_STATUSES: tuple[str, ...] = (
+    "PENDING",
+    "PROCESSING",
+    "SENT",
+    "FAILED",
+    "DEAD_LETTER",
+)
+
 
 class AuditEvent(Base, UUIDPrimaryKeyMixin):
     """Immutable security and governance audit log."""
@@ -199,3 +207,77 @@ class NotificationPreference(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     in_app_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     email_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     preferences_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class EmailDeliveryLog(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Idempotent outbound notification email delivery state and audit trail."""
+
+    __tablename__ = "email_delivery_logs"
+    __table_args__ = (
+        UniqueConstraint("idempotency_key", name="uq_email_delivery_logs_idem"),
+        UniqueConstraint("notification_id", name="uq_email_delivery_logs_notification"),
+        CheckConstraint(
+            "status IN ('PENDING', 'PROCESSING', 'SENT', 'FAILED', 'DEAD_LETTER')",
+            name="ck_email_delivery_logs_status_valid",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_email_delivery_logs_attempts_nonneg"),
+        Index("ix_email_delivery_logs_org_status", "organization_id", "status", "created_at"),
+        Index("ix_email_delivery_logs_org_created", "organization_id", "created_at"),
+        Index("ix_email_delivery_logs_poll", "status", "available_at"),
+        Index("ix_email_delivery_logs_processing_lock", "status", "locked_at"),
+        Index("ix_email_delivery_logs_org_poll", "organization_id", "status", "available_at"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    recipient_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    notification_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("notifications.id", ondelete="CASCADE"),
+        index=True,
+        nullable=True,
+    )
+    actor_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    issue_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("issues.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    comment_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("issue_comments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    visibility: Mapped[str] = mapped_column(String(20), default="EXTERNAL", nullable=False)
+    email_type: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    recipient_email: Mapped[str] = mapped_column(String(255), nullable=False)
+    subject: Mapped[str] = mapped_column(String(255), nullable=False)
+    payload_context_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    last_error_code: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    provider_message_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(220), nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    locked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

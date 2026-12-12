@@ -1,7 +1,14 @@
 from functools import lru_cache
 from typing import Literal, Optional
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+EMAIL_TASK_SOFT_TIME_LIMIT_SECONDS = 25
+EMAIL_TASK_HARD_TIME_LIMIT_SECONDS = 40
+EMAIL_LEASE_SAFETY_MARGIN_SECONDS = 20
+MIN_SAFE_EMAIL_PROCESSING_LEASE_SECONDS = (
+    EMAIL_TASK_HARD_TIME_LIMIT_SECONDS + EMAIL_LEASE_SAFETY_MARGIN_SECONDS
+)
 
 
 class Settings(BaseSettings):
@@ -71,7 +78,7 @@ class Settings(BaseSettings):
     TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL: Optional[str] = None
     BOOTSTRAP_SUPERADMIN_REQUIRE_VERIFIED_EMAIL: bool = True
 
-    # Outbound Email / Invitation SMTP Configuration
+    # Outbound Email / Invitation & Notification SMTP Configuration
     EMAIL_BACKEND: Literal["smtp", "memory", "disabled"] = "smtp"
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
@@ -82,6 +89,13 @@ class Settings(BaseSettings):
     SMTP_REPLY_TO: str = "abhayjaiswal919@gmail.com"
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
+    EMAIL_FROM_NAME: Optional[str] = None
+    EMAIL_FROM_ADDRESS: Optional[str] = None
+    EMAIL_REPLY_TO: Optional[str] = None
+    EMAIL_NOTIFICATIONS_ENABLED: bool = False
+    EMAIL_CONNECTION_TIMEOUT: int = 15
+    EMAIL_MAX_RETRIES: int = 5
+    EMAIL_PROCESSING_LEASE_SECONDS: int = 120
 
     # Future OIDC Configuration (Keycloak / Microsoft Entra ID / Okta)
     OIDC_ENABLED: bool = False
@@ -94,6 +108,18 @@ class Settings(BaseSettings):
     AUTOMATION_MAX_DEPTH: int = 3
 
     @property
+    def effective_from_name(self) -> str:
+        return (self.EMAIL_FROM_NAME or self.SMTP_FROM_NAME or "TaskFlow").strip()
+
+    @property
+    def effective_from_email(self) -> str:
+        return (self.EMAIL_FROM_ADDRESS or self.SMTP_FROM_EMAIL).strip()
+
+    @property
+    def effective_reply_to(self) -> str:
+        return (self.EMAIL_REPLY_TO or self.SMTP_REPLY_TO or self.effective_from_email).strip()
+
+    @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
@@ -104,6 +130,49 @@ class Settings(BaseSettings):
     @property
     def allowed_attachment_mime_types(self) -> set[str]:
         return {m.strip().lower() for m in self.ATTACHMENT_ALLOWED_MIME_TYPES.split(",") if m.strip()}
+
+    @field_validator("SMTP_PORT")
+    @classmethod
+    def validate_smtp_port(cls, value: int) -> int:
+        if value < 1 or value > 65535:
+            raise ValueError("SMTP_PORT must be between 1 and 65535")
+        return value
+
+    @field_validator("EMAIL_CONNECTION_TIMEOUT")
+    @classmethod
+    def validate_email_timeout(cls, value: int) -> int:
+        if value < 1 or value > 120:
+            raise ValueError("EMAIL_CONNECTION_TIMEOUT must be between 1 and 120 seconds")
+        return value
+
+    @field_validator("EMAIL_MAX_RETRIES")
+    @classmethod
+    def validate_email_retries(cls, value: int) -> int:
+        if value < 1 or value > 20:
+            raise ValueError("EMAIL_MAX_RETRIES must be between 1 and 20")
+        return value
+
+    @field_validator("EMAIL_PROCESSING_LEASE_SECONDS")
+    @classmethod
+    def validate_email_lease_seconds(cls, value: int) -> int:
+        if value < 10 or value > 3600:
+            raise ValueError("EMAIL_PROCESSING_LEASE_SECONDS must be between 10 and 3600 seconds")
+        return value
+
+    @model_validator(mode="after")
+    def validate_email_lease_safety(self) -> "Settings":
+        if self.EMAIL_PROCESSING_LEASE_SECONDS < MIN_SAFE_EMAIL_PROCESSING_LEASE_SECONDS:
+            raise ValueError(
+                f"EMAIL_PROCESSING_LEASE_SECONDS ({self.EMAIL_PROCESSING_LEASE_SECONDS}s) must be at least "
+                f"{MIN_SAFE_EMAIL_PROCESSING_LEASE_SECONDS}s (Celery hard time_limit "
+                f"{EMAIL_TASK_HARD_TIME_LIMIT_SECONDS}s + {EMAIL_LEASE_SAFETY_MARGIN_SECONDS}s safety margin)"
+            )
+        if self.EMAIL_PROCESSING_LEASE_SECONDS <= self.EMAIL_CONNECTION_TIMEOUT:
+            raise ValueError(
+                f"EMAIL_PROCESSING_LEASE_SECONDS ({self.EMAIL_PROCESSING_LEASE_SECONDS}s) must be strictly "
+                f"greater than EMAIL_CONNECTION_TIMEOUT ({self.EMAIL_CONNECTION_TIMEOUT}s)"
+            )
+        return self
 
     @field_validator("JWT_SECRET_KEY")
     @classmethod

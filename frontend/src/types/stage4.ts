@@ -200,6 +200,7 @@ export interface RealtimeEventEnvelope {
   organization_id: string;
   project_id?: string | null;
   board_id?: string | null;
+  recipient_user_id?: string | null;
   visibility: string;
   occurred_at: string;
   payload: Record<string, unknown>;

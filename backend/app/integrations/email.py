@@ -34,6 +34,50 @@ class EmailBackend(Protocol):
     def send(self, message: EmailMessage) -> EmailDeliveryResult: ...
 
 
+def classify_smtp_exception(exc: Exception) -> tuple[bool, str]:
+    """Classify an SMTP/transport exception as (is_permanent, sanitized_error_code)."""
+    if isinstance(exc, smtplib.SMTPAuthenticationError):
+        return True, "smtp_auth_failed"
+    if isinstance(exc, smtplib.SMTPRecipientsRefused):
+        codes = [
+            int(info[0])
+            for info in (exc.recipients or {}).values()
+            if isinstance(info, (tuple, list)) and len(info) >= 1 and isinstance(info[0], int)
+        ]
+        if codes and any(400 <= c < 500 for c in codes):
+            return False, "smtp_recipient_4xx_temporary"
+        return True, "smtp_recipient_rejected_5xx"
+    if isinstance(exc, smtplib.SMTPSenderRefused):
+        code = getattr(exc, "smtp_code", None)
+        if isinstance(code, int) and 400 <= code < 500:
+            return False, "smtp_sender_4xx_temporary"
+        return True, "smtp_sender_rejected_5xx"
+    if isinstance(exc, smtplib.SMTPNotSupportedError):
+        return True, "smtp_not_supported"
+    if isinstance(exc, smtplib.SMTPServerDisconnected):
+        return False, "smtp_server_disconnected"
+    if isinstance(exc, smtplib.SMTPConnectError):
+        code = getattr(exc, "smtp_code", None)
+        if isinstance(code, int) and 500 <= code < 600:
+            return True, "smtp_connect_rejected_5xx"
+        return False, "smtp_connect_error"
+    if isinstance(exc, (smtplib.SMTPDataError, smtplib.SMTPHeloError, smtplib.SMTPResponseException)):
+        code = getattr(exc, "smtp_code", None)
+        if isinstance(code, int):
+            if 500 <= code < 600:
+                return True, "smtp_permanent_5xx"
+            if 400 <= code < 500:
+                return False, "smtp_4xx_temporary"
+        return False, "smtp_response_error"
+    if isinstance(exc, TimeoutError):
+        return False, "smtp_timeout"
+    if isinstance(exc, (ConnectionError, OSError, ssl.SSLError)):
+        return False, "smtp_network_error"
+    if isinstance(exc, (ValueError, UnicodeEncodeError)):
+        return True, "invalid_recipient_address"
+    return False, "smtp_delivery_error"
+
+
 class SMTPEmailBackend:
     """Configurable SMTP backend supporting STARTTLS (e.g., smtp.gmail.com:587) and SSL."""
 
@@ -71,6 +115,13 @@ class SMTPEmailBackend:
         return msg
 
     def send(self, message: EmailMessage) -> EmailDeliveryResult:
+        if (
+            not message.to_email
+            or "@" not in message.to_email
+            or "\r" in message.to_email
+            or "\n" in message.to_email
+        ):
+            raise ValueError("Invalid recipient email address")
         if not self.host:
             return EmailDeliveryResult(
                 status="SKIPPED_UNCONFIGURED",
@@ -155,6 +206,7 @@ def get_email_backend() -> EmailBackend:
         password=settings.SMTP_PASSWORD,
         use_tls=settings.SMTP_USE_TLS,
         use_ssl=settings.SMTP_USE_SSL,
+        timeout=settings.EMAIL_CONNECTION_TIMEOUT,
     )
 
 

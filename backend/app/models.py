@@ -15,6 +15,7 @@ from app.modules.issues.models import (  # noqa: F401
 )
 from app.modules.notifications.models import (  # noqa: F401
     AuditEvent,
+    EmailDeliveryLog,
     Notification,
     NotificationOutbox,
     NotificationPreference,

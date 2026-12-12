@@ -6,14 +6,22 @@ from typing import Any, Optional
 import uuid
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core.config import get_settings
 from app.core.logging import redact_sensitive
 from app.core.permissions import ProjectPermission, project_role_has_permission
 from app.database.base import utc_now
+from app.integrations.email import get_email_backend_override
+from app.integrations.email_templates import (
+    build_notification_issue_url,
+    build_notification_settings_url,
+    render_notification_email,
+)
 from app.modules.auth.models import User
 from app.modules.comments.models import CommentMention, IssueComment
 from app.modules.issues.models import Issue
 from app.modules.notifications.models import (
     NOTIFICATION_EVENT_TYPES,
+    EmailDeliveryLog,
     Notification,
     NotificationOutbox,
     NotificationPreference,
@@ -148,6 +156,17 @@ def _is_in_app_enabled(pref: Optional[NotificationPreference], event_type: str) 
     return True
 
 
+def _is_email_enabled(pref: Optional[NotificationPreference], event_type: str) -> bool:
+    if pref is None:
+        return True
+    if not pref.email_enabled:
+        return False
+    evt_cfg = (pref.preferences_json or {}).get(event_type)
+    if isinstance(evt_cfg, dict) and "email" in evt_cfg:
+        return bool(evt_cfg["email"])
+    return True
+
+
 async def _resolve_recipients_for_outbox(
     session: AsyncSession, outbox: NotificationOutbox
 ) -> tuple[Optional[Issue], Optional[Project], list[uuid.UUID]]:
@@ -247,11 +266,11 @@ async def _resolve_recipients_for_outbox(
 
 async def _materialize_outbox_event(
     session: AsyncSession, outbox: NotificationOutbox
-) -> list[dict[str, Any]]:
-    """Create validated Notification records inside savepoint and return WS envelopes for post-commit send."""
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Create validated Notification + EmailDeliveryLog records inside savepoint and return post-commit jobs."""
     issue, project, raw_candidates = await _resolve_recipients_for_outbox(session, outbox)
     if issue is None or project is None or not raw_candidates:
-        return []
+        return [], []
 
     payload = outbox.payload_json or {}
     visibility = str(payload.get("visibility") or "EXTERNAL")
@@ -267,7 +286,7 @@ async def _materialize_outbox_event(
             )
         ).scalar_one_or_none()
         if comment_row is None or comment_row.is_deleted:
-            return []
+            return [], []
         visibility = comment_row.visibility
 
     actor_name = "System"
@@ -298,6 +317,7 @@ async def _materialize_outbox_event(
     ).all()
 
     eligible_ids: list[uuid.UUID] = []
+    users_by_id: dict[uuid.UUID, User] = {}
     for user, om, pm in user_rows:
         role = _resolve_project_role(om.role, project, pm)
         if role is None:
@@ -307,9 +327,10 @@ async def _materialize_outbox_event(
         ):
             continue
         eligible_ids.append(user.id)
+        users_by_id[user.id] = user
 
     if not eligible_ids:
-        return []
+        return [], []
 
     prefs_by_user = {
         p.user_id: p
@@ -333,65 +354,138 @@ async def _materialize_outbox_event(
         payload=payload,
     )
 
+    settings = get_settings()
+    email_pipeline_active = settings.EMAIL_NOTIFICATIONS_ENABLED or (
+        get_email_backend_override() is not None
+    )
+    safe_ctx = {
+        k: payload[k]
+        for k in ("old_status", "new_status", "old_priority", "new_priority", "new_due_date")
+        if k in payload
+    }
+    safe_ctx["actor_name"] = actor_name
+
     ws_envelopes: list[dict[str, Any]] = []
+    email_jobs: list[dict[str, Any]] = []
     for uid in eligible_ids:
-        if not _is_in_app_enabled(prefs_by_user.get(uid), outbox.event_type):
-            continue
+        pref = prefs_by_user.get(uid)
+        notif: Optional[Notification] = None
 
-        # Idempotent check before insert so re-runs never duplicate or raise
-        existing = (
-            await session.execute(
-                select(Notification.id).where(
-                    Notification.recipient_user_id == uid,
-                    Notification.idempotency_key == outbox.idempotency_key,
+        if _is_in_app_enabled(pref, outbox.event_type):
+            existing = (
+                await session.execute(
+                    select(Notification).where(
+                        Notification.recipient_user_id == uid,
+                        Notification.idempotency_key == outbox.idempotency_key,
+                    )
                 )
-            )
-        ).scalar_one_or_none()
-        if existing is not None:
-            continue
+            ).scalar_one_or_none()
+            if existing is None:
+                notif = Notification(
+                    organization_id=outbox.organization_id,
+                    recipient_user_id=uid,
+                    actor_user_id=outbox.actor_user_id,
+                    event_type=outbox.event_type,
+                    title=title[:200],
+                    body=body[:500],
+                    resource_type="comment" if comment_uuid else "issue",
+                    resource_id=comment_uuid or issue.id,
+                    project_id=project.id,
+                    issue_id=issue.id,
+                    comment_id=comment_uuid,
+                    visibility=visibility,
+                    is_read=False,
+                    idempotency_key=outbox.idempotency_key,
+                )
+                session.add(notif)
+                await session.flush()
 
-        notif = Notification(
-            organization_id=outbox.organization_id,
-            recipient_user_id=uid,
-            actor_user_id=outbox.actor_user_id,
-            event_type=outbox.event_type,
-            title=title[:200],
-            body=body[:500],
-            resource_type="comment" if comment_uuid else "issue",
-            resource_id=comment_uuid or issue.id,
-            project_id=project.id,
-            issue_id=issue.id,
-            comment_id=comment_uuid,
-            visibility=visibility,
-            is_read=False,
-            idempotency_key=outbox.idempotency_key,
-        )
-        session.add(notif)
-        await session.flush()
+                ws_envelopes.append(
+                    {
+                        "event_type": "NOTIFICATION_CREATED",
+                        "organization_id": outbox.organization_id,
+                        "recipient_user_id": uid,
+                        "visibility": visibility,
+                        "payload": {
+                            "notification_id": str(notif.id),
+                            "event_type": notif.event_type,
+                            "title": notif.title,
+                            "body": notif.body,
+                            "resource_type": notif.resource_type,
+                            "resource_id": str(notif.resource_id),
+                            "project_id": str(notif.project_id),
+                            "issue_id": str(notif.issue_id),
+                            "comment_id": str(notif.comment_id) if notif.comment_id else None,
+                            "visibility": visibility,
+                            "is_read": False,
+                            "created_at": notif.created_at.isoformat(),
+                        },
+                    }
+                )
+            else:
+                notif = existing
 
-        ws_envelopes.append(
-            {
-                "event_type": "NOTIFICATION_CREATED",
-                "organization_id": outbox.organization_id,
-                "recipient_user_id": uid,
-                "visibility": visibility,
-                "payload": {
-                    "notification_id": str(notif.id),
-                    "event_type": notif.event_type,
-                    "title": notif.title,
-                    "body": notif.body,
-                    "resource_type": notif.resource_type,
-                    "resource_id": str(notif.resource_id),
-                    "project_id": str(notif.project_id),
-                    "issue_id": str(notif.issue_id),
-                    "comment_id": str(notif.comment_id) if notif.comment_id else None,
-                    "visibility": visibility,
-                    "is_read": False,
-                    "created_at": notif.created_at.isoformat(),
-                },
-            }
-        )
-    return ws_envelopes
+        # Schedule outbound email delivery cleanly & idempotently when user preference + config allow
+        if email_pipeline_active and _is_email_enabled(pref, outbox.event_type):
+            rcpt_user = users_by_id.get(uid)
+            if rcpt_user is not None and rcpt_user.email:
+                email_idem = build_outbox_idempotency_key(
+                    "notif-email", outbox.idempotency_key, uid
+                )
+                existing_log = (
+                    await session.execute(
+                        select(EmailDeliveryLog.id).where(
+                            EmailDeliveryLog.idempotency_key == email_idem
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing_log is None:
+                    issue_url = build_notification_issue_url(
+                        app_base_url=settings.APP_BASE_URL,
+                        project_id=str(project.id),
+                        issue_id=str(issue.id),
+                    )
+                    settings_url = build_notification_settings_url(app_base_url=settings.APP_BASE_URL)
+                    subj, _, _ = render_notification_email(
+                        event_type=outbox.event_type,
+                        recipient_name=rcpt_user.full_name,
+                        actor_name=actor_name,
+                        project_name=project.name,
+                        issue_key=issue.issue_key,
+                        issue_summary=issue.summary,
+                        issue_url=issue_url,
+                        settings_url=settings_url,
+                        visibility=visibility,
+                        context=safe_ctx,
+                    )
+                    log_row = EmailDeliveryLog(
+                        organization_id=outbox.organization_id,
+                        recipient_user_id=uid,
+                        notification_id=notif.id if notif else None,
+                        actor_user_id=outbox.actor_user_id,
+                        project_id=project.id,
+                        issue_id=issue.id,
+                        comment_id=comment_uuid,
+                        visibility=visibility,
+                        email_type=outbox.event_type,
+                        recipient_email=rcpt_user.email,
+                        subject=subj[:255],
+                        payload_context_json=safe_ctx,
+                        status="PENDING",
+                        attempts=0,
+                        idempotency_key=email_idem,
+                        available_at=utc_now(),
+                        locked_at=None,
+                    )
+                    session.add(log_row)
+                    await session.flush()
+                    email_jobs.append(
+                        {
+                            "organization_id": str(outbox.organization_id),
+                            "delivery_log_id": str(log_row.id),
+                        }
+                    )
+    return ws_envelopes, email_jobs
 
 
 async def process_outbox_batch_in_session(
@@ -403,6 +497,7 @@ async def process_outbox_batch_in_session(
     stale_lock_seconds: int = 300,
     max_attempts: int = 5,
     simulate_failure: bool = False,
+    database_url: Optional[str] = None,
 ) -> dict[str, Any]:
     """Claim pending/recoverable outbox rows safely with FOR UPDATE SKIP LOCKED and generate notifications."""
     now = utc_now()
@@ -459,13 +554,14 @@ async def process_outbox_batch_in_session(
     dead_letter_ids: list[str] = []
     notifications_created = 0
     pending_ws: list[dict[str, Any]] = []
+    pending_emails: list[dict[str, Any]] = []
 
     for row in claimed:
         try:
             async with session.begin_nested():
                 if simulate_failure:
                     raise RuntimeError("Simulated notification processor failure")
-                envelopes = await _materialize_outbox_event(session, row)
+                envelopes, email_jobs = await _materialize_outbox_event(session, row)
             row.status = "PROCESSED"
             row.processed_at = utc_now()
             row.locked_at = None
@@ -473,6 +569,7 @@ async def process_outbox_batch_in_session(
             processed_ids.append(str(row.id))
             notifications_created += len(envelopes)
             pending_ws.extend(envelopes)
+            pending_emails.extend(email_jobs)
         except Exception as exc:
             err_msg = f"{type(exc).__name__}: {str(exc)}"[:400]
             row.locked_at = None
@@ -488,7 +585,7 @@ async def process_outbox_batch_in_session(
 
     await session.commit()
 
-    # Fan out private notifications only AFTER DB commit
+    # Fan out private WS notifications and schedule outbound emails only AFTER DB commit
     for env in pending_ws:
         try:
             await publish_realtime_event(
@@ -501,6 +598,11 @@ async def process_outbox_batch_in_session(
         except Exception:
             logger.warning("Failed pushing notification WS event for %s", env["recipient_user_id"])
 
+    if pending_emails:
+        from app.workers.tasks import dispatch_notification_email_jobs
+
+        await dispatch_notification_email_jobs(pending_emails, database_url=database_url)
+
     return {
         "organization_id": str(org_id),
         "recovered_stale": recovered_count,
@@ -509,4 +611,5 @@ async def process_outbox_batch_in_session(
         "failed_ids": failed_ids,
         "dead_letter_ids": dead_letter_ids,
         "notifications_created": notifications_created,
+        "email_jobs_scheduled": len(pending_emails),
     }

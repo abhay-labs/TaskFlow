@@ -13,6 +13,7 @@ from app.modules.notifications.schemas import (
     NotificationPreferencesRead,
     NotificationPreferencesUpdateRequest,
     NotificationRead,
+    PaginatedEmailDeliveryLogsRead,
     PaginatedNotificationsRead,
     UnreadCountRead,
 )
@@ -129,3 +130,23 @@ async def update_my_notification_preferences(
 ) -> NotificationPreferencesRead:
     svc = NotificationInboxService(db)
     return await svc.update_preferences(org_ctx.organization.id, org_ctx.user.id, payload)
+
+
+@notifications_router.get(
+    "/organizations/{org_id}/email-delivery-logs",
+    response_model=PaginatedEmailDeliveryLogsRead,
+)
+async def list_org_email_delivery_logs(
+    status: Optional[str] = Query(default=None, pattern="^(PENDING|PROCESSING|SENT|FAILED|DEAD_LETTER)$"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=25, ge=1, le=100),
+    org_ctx: OrganizationContext = Depends(require_org_access(OrgPermission.VIEW_AUDIT_LOGS)),
+    db: AsyncSession = Depends(get_db),
+) -> PaginatedEmailDeliveryLogsRead:
+    svc = NotificationInboxService(db)
+    return await svc.list_email_delivery_logs(
+        org_ctx.organization.id,
+        status=status,
+        page=page,
+        page_size=page_size,
+    )

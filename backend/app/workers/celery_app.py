@@ -31,6 +31,10 @@ celery_app.conf.update(
             "task": "taskflow.notifications.recover_outbox",
             "schedule": 30.0,
         },
+        "recover-email-delivery-logs-every-60s": {
+            "task": "taskflow.email.recover_pending",
+            "schedule": 60.0,
+        },
     },
 )
 

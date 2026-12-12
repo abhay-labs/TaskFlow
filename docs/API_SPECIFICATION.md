@@ -45,4 +45,5 @@
    - `GET /organizations/{org_id}/notifications/unread-count`
    - `PATCH /organizations/{org_id}/notifications/{notification_id}/read` (owner check + idempotent `read_at`)
    - `POST /organizations/{org_id}/notifications/read-batch` (bounded `notification_ids` list up to 100 or `mark_all: true`)
-   - `GET /organizations/{org_id}/notification-preferences` & `PUT /organizations/{org_id}/notification-preferences` (authenticated user's event/channel preferences with safe enabled defaults; zero SMTP sending in Stage 5C)
+   - `GET /organizations/{org_id}/notification-preferences` & `PUT /organizations/{org_id}/notification-preferences` (authenticated user's event/channel preferences with safe enabled defaults)
+   - `GET /organizations/{org_id}/email-delivery-logs` (Stage 5D: `VIEW_AUDIT_LOGS` admin-only delivery status & attempts log; omits private recipient email addresses and raw message bodies)

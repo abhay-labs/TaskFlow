@@ -101,3 +101,27 @@ def build_default_event_preferences(
         else:
             out[evt] = EventChannelPreference(in_app=True, email=True)
     return out
+
+
+class EmailDeliveryLogAdminRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organization_id: uuid.UUID
+    recipient_user_id: uuid.UUID
+    notification_id: Optional[uuid.UUID] = None
+    email_type: str
+    status: str
+    attempts: int
+    last_error_code: Optional[str] = None
+    provider_message_id: Optional[str] = None
+    created_at: datetime
+    sent_at: Optional[datetime] = None
+
+
+class PaginatedEmailDeliveryLogsRead(BaseModel):
+    items: list[EmailDeliveryLogAdminRead]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int

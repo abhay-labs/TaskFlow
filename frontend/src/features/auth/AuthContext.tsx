@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   refreshAccessToken,
   registerUnauthorizedHandler,
@@ -33,6 +34,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<UserRead | null>(null);
   const [memberships, setMemberships] = useState<UserOrgMembershipRead[]>([]);
   const [organizations, setOrganizations] = useState<OrganizationRead[]>([]);
@@ -81,8 +83,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMemberships([]);
       setOrganizations([]);
       setActiveOrgId(null);
+      queryClient.clear();
     }
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     registerUnauthorizedHandler(() => {
@@ -91,6 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setMemberships([]);
       setOrganizations([]);
       setActiveOrgId(null);
+      queryClient.clear();
     });
 
     let cancelled = false;
@@ -114,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       cancelled = true;
       registerUnauthorizedHandler(null);
     };
-  }, [loadWorkspaceContext]);
+  }, [loadWorkspaceContext, queryClient]);
 
   const activeMembership = useMemo(
     () => memberships.find((m) => m.organization_id === activeOrgId) ?? null,

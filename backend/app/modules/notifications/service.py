@@ -6,15 +6,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import NotFoundError
 from app.database.base import utc_now
 from app.modules.notifications.models import (
+    EmailDeliveryLog,
     Notification,
     NotificationPreference,
 )
 from app.modules.notifications.schemas import (
     BatchReadNotificationsRequest,
     BatchReadNotificationsResponse,
+    EmailDeliveryLogAdminRead,
     NotificationPreferencesRead,
     NotificationPreferencesUpdateRequest,
     NotificationRead,
+    PaginatedEmailDeliveryLogsRead,
     PaginatedNotificationsRead,
     build_default_event_preferences,
 )
@@ -109,6 +112,38 @@ class NotificationInboxService:
         out = NotificationRead.model_validate(row)
         await self.db.commit()
         return out
+
+    async def list_email_delivery_logs(
+        self,
+        org_id: uuid.UUID,
+        *,
+        status: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> PaginatedEmailDeliveryLogsRead:
+        filters = [EmailDeliveryLog.organization_id == org_id]
+        if status:
+            filters.append(EmailDeliveryLog.status == status)
+        total = int(
+            (await self.db.execute(select(func.count(EmailDeliveryLog.id)).where(*filters))).scalar_one()
+        )
+        total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+        rows = (
+            await self.db.execute(
+                select(EmailDeliveryLog)
+                .where(*filters)
+                .order_by(EmailDeliveryLog.created_at.desc(), EmailDeliveryLog.id.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        ).scalars().all()
+        return PaginatedEmailDeliveryLogsRead(
+            items=[EmailDeliveryLogAdminRead.model_validate(r) for r in rows],
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+        )
 
     async def mark_read_batch(
         self,
@@ -213,3 +248,35 @@ class NotificationInboxService:
         )
         await self.db.commit()
         return out
+
+    async def list_email_delivery_logs(
+        self,
+        org_id: uuid.UUID,
+        *,
+        status: Optional[str] = None,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> PaginatedEmailDeliveryLogsRead:
+        filters = [EmailDeliveryLog.organization_id == org_id]
+        if status:
+            filters.append(EmailDeliveryLog.status == status)
+        total = int(
+            (await self.db.execute(select(func.count(EmailDeliveryLog.id)).where(*filters))).scalar_one()
+        )
+        total_pages = max(1, math.ceil(total / page_size)) if total > 0 else 1
+        rows = (
+            await self.db.execute(
+                select(EmailDeliveryLog)
+                .where(*filters)
+                .order_by(EmailDeliveryLog.created_at.desc(), EmailDeliveryLog.id.desc())
+                .offset((page - 1) * page_size)
+                .limit(page_size)
+            )
+        ).scalars().all()
+        return PaginatedEmailDeliveryLogsRead(
+            items=[EmailDeliveryLogAdminRead.model_validate(r) for r in rows],
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=total_pages,
+        )

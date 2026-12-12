@@ -23,6 +23,8 @@ import { WorkflowSettingsPage } from "@/features/workflows/WorkflowSettingsPage"
 import { IssueDetailPage } from "@/features/issues/IssueDetailPage";
 import { MyIssuesPage } from "@/features/issues/MyIssuesPage";
 import { ProjectIssuesPage } from "@/features/issues/ProjectIssuesPage";
+import { NotificationPreferencesPage } from "@/features/notifications/NotificationPreferencesPage";
+import { NotificationsPage } from "@/features/notifications/NotificationsPage";
 import { ProfileSessionsPage } from "@/features/settings/ProfileSessionsPage";
 import { TeamDetailPage } from "@/features/teams/TeamDetailPage";
 import { TeamsPage } from "@/features/teams/TeamsPage";
@@ -55,6 +57,8 @@ export function AppRoutesSwitch() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
           <Route path="/profile" element={<ProfileSessionsPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/settings/notifications" element={<NotificationPreferencesPage />} />
           <Route path="/guest/projects" element={<GuestProjectsPage />} />
           <Route path="/my-issues" element={<MyIssuesPage />} />
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />

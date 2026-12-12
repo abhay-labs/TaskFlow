@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Bell,
   Building2,
   CheckSquare,
   ChevronLeft,
@@ -11,15 +12,18 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   UserCheck,
   Users,
   UsersRound,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 import { TaskFlowLogo } from "@/components/common/TaskFlowLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/AuthContext";
+import { NotificationCenterProvider } from "@/features/notifications/NotificationCenterContext";
 
 interface NavItem {
   to: string;
@@ -47,12 +51,15 @@ export function AppShell() {
     ? [
         { to: "/guest/projects", label: "Shared Projects", icon: FolderKanban, visible: true },
         { to: "/my-issues", label: "My Issues", icon: CheckSquare, visible: true },
+        { to: "/notifications", label: "Notifications", icon: Bell, visible: true },
+        { to: "/settings/notifications", label: "Notification Settings", icon: SlidersHorizontal, visible: true },
         { to: "/profile", label: "Profile & Sessions", icon: KeyRound, visible: true },
       ]
     : [
         { to: "/overview", label: "Organization", icon: Building2, visible: true },
         { to: "/projects", label: "Projects", icon: FolderKanban, visible: true },
         { to: "/my-issues", label: "My Issues", icon: CheckSquare, visible: true },
+        { to: "/notifications", label: "Notifications", icon: Bell, visible: true },
         {
           to: "/teams",
           label: "Teams",
@@ -90,6 +97,12 @@ export function AppShell() {
           visible: hasOrgPermission("org:manage_settings"),
         },
         {
+          to: "/settings/notifications",
+          label: "Notification Settings",
+          icon: SlidersHorizontal,
+          visible: true,
+        },
+        {
           to: "/admin/users",
           label: "Global Admin",
           icon: UserCheck,
@@ -104,7 +117,8 @@ export function AppShell() {
   }
 
   return (
-    <div className="flex min-h-screen bg-slate-50 text-slate-900">
+    <NotificationCenterProvider>
+      <div className="flex min-h-screen bg-slate-50 text-slate-900">
       <aside
         className={`flex flex-col border-r border-slate-200 bg-white transition-all duration-200 ${
           collapsed ? "w-16" : "w-64"
@@ -209,9 +223,12 @@ export function AppShell() {
           <div className="flex items-center gap-3 text-sm text-slate-600">
             <span className="font-medium text-slate-900">TaskFlow Enterprise Workspace</span>
             <span className="text-slate-300">|</span>
-            <span>PostgreSQL RLS & RBAC Enforced</span>
+            <span className="hidden sm:inline">PostgreSQL RLS &amp; RBAC Enforced</span>
           </div>
-          {isSuperAdmin && <Badge variant="success">SUPER_ADMIN</Badge>}
+          <div className="flex items-center gap-3">
+            <NotificationBell />
+            {isSuperAdmin && <Badge variant="success">SUPER_ADMIN</Badge>}
+          </div>
         </header>
         <main className="flex-1 p-6">
           <div className="mx-auto max-w-6xl">
@@ -220,5 +237,6 @@ export function AppShell() {
         </main>
       </div>
     </div>
+    </NotificationCenterProvider>
   );
 }
