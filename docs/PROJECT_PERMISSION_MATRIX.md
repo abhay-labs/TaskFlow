@@ -15,6 +15,7 @@
 | Moderate comments | `project:moderate_comments` | Yes | Yes | Own comments only | **No** | Own external comments only |
 | Upload attachments | `project:upload_attachment` | Yes | Yes | Yes | **No** (`403`) | Assigned active project only |
 | Delete attachments | `project:delete_attachment` | Yes | Yes | Own uploads only | **No** (`403`) | **No** (`403`) |
+| Receive & manage own notifications | Org + project access | Yes (all visible events) | Yes (all visible events) | Yes (all visible events) | Yes (all visible events) | **`EXTERNAL` visible events only** (own notifications only; `INTERNAL` suppressed) |
 | Manage labels | `project:manage_labels` | Yes | Yes | **No** | **No** | **No** |
 | Manage components | `project:manage_components` | Yes | Yes | **No** | **No** | **No** |
 | Manage custom fields | `project:manage_custom_fields` | Yes | Yes | **No** | **No** | **No** |

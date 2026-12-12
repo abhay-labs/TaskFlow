@@ -6,6 +6,7 @@ Live board, workflow, sprint, issue, and comment updates flow through authentica
 ## Authentication & Channel Authorization
 - Endpoint: `GET /api/v1/ws/subscribe?org_id=<uuid>&channel=<channel>&token=<jwt>`
 - Supported channels:
+  - `user:me`: private authenticated inbox stream bound strictly to verified JWT `user.id` (room `org:{org_id}:user:{user_id}`); rejects spoofed `user:<uuid>` channels (`4400`) and non-members (`4403`).
   - `directory`: requires `OrgPermission.VIEW_DIRECTORY` (Guests rejected with `4403`).
   - `audit`: requires `OrgPermission.VIEW_AUDIT_LOGS` (Guests rejected with `4403`).
   - `project:<project_id>`: verifies active organization membership, project existence in `org_id`, and `ProjectMembership` (or `ORG_OWNER`/`ORG_ADMIN`).
@@ -16,6 +17,7 @@ Live board, workflow, sprint, issue, and comment updates flow through authentica
 - Services invoke `publish_realtime_event(...)` **only after** PostgreSQL transaction commit.
 - Minimal event envelopes (`event_id`, `event_type`, `organization_id`, `project_id`, `board_id`, `visibility`, `occurred_at`, `payload`) are published to Redis channel `taskflow:ws:events`.
 - Stage 5B comment lifecycle event types published on `project:<project_id>`: `COMMENT_CREATED`, `COMMENT_REPLIED`, `COMMENT_UPDATED`, `COMMENT_DELETED`, and `COMMENT_MENTIONED` (payloads carry UUIDs and author display names only; zero user email addresses and zero deleted text).
+- Stage 5C private user notification event published solely to `org:{org_id}:user:{recipient_user_id}` (`user:me`): `NOTIFICATION_CREATED` (carries safe summary copy, resource UUIDs, and `visibility`; excludes emails and raw `INTERNAL` comment bodies).
 - Each FastAPI worker runs `ws_manager.ensure_pubsub_listener()` in its lifespan and broadcasts matching room messages to `org:{org_id}:project:{project_id}` and `org:{org_id}:board:{board_id}`.
 - Before writing any WebSocket frame, `ConnectionManager.broadcast_room` checks subscriber role: events with `visibility == "INTERNAL"` (including internal comments and internal-only/private board events) are **dropped server-side for all `GUEST` connections**.
 

@@ -18,6 +18,11 @@ from app.modules.comments.schemas import (
     PaginatedCommentsRead,
 )
 from app.modules.issues.history import record_issue_history
+from app.modules.notifications.outbox import (
+    build_outbox_idempotency_key,
+    enqueue_notification_outbox,
+)
+from app.workers.tasks import dispatch_notification_outbox
 from app.modules.issues.models import Issue
 from app.modules.organizations.dependencies import OrganizationContext
 from app.modules.projects.dependencies import ProjectContext, load_project_context
@@ -368,7 +373,89 @@ class CommentService:
         loaded = await self._load_comment_full(comment.id)
         out = self._to_read(loaded)
         mentioned_id_strs = [str(u.id) for u in mentioned_users]
+        mentioned_id_set = {u.id for u in mentioned_users}
+
+        enqueued_outbox = False
+        if mentioned_id_strs:
+            await enqueue_notification_outbox(
+                self.db,
+                organization_id=org_ctx.organization.id,
+                event_type="COMMENT_MENTIONED",
+                aggregate_type="issue_comment",
+                aggregate_id=comment.id,
+                actor_user_id=org_ctx.user.id,
+                payload={
+                    "project_id": str(issue.project_id),
+                    "issue_id": str(issue.id),
+                    "issue_key": issue.issue_key,
+                    "comment_id": str(comment.id),
+                    "mentioned_user_ids": mentioned_id_strs,
+                    "visibility": visibility,
+                },
+                idempotency_key=build_outbox_idempotency_key(
+                    "COMMENT_MENTIONED", "issue_comment", comment.id, "create"
+                ),
+            )
+            enqueued_outbox = True
+
+        if parent_comment is not None:
+            reply_targets = {
+                uid
+                for uid in (parent_comment.author_id, issue.assignee_id, issue.reporter_id)
+                if uid is not None and uid != org_ctx.user.id and uid not in mentioned_id_set
+            }
+            if reply_targets:
+                await enqueue_notification_outbox(
+                    self.db,
+                    organization_id=org_ctx.organization.id,
+                    event_type="COMMENT_REPLIED",
+                    aggregate_type="issue_comment",
+                    aggregate_id=comment.id,
+                    actor_user_id=org_ctx.user.id,
+                    payload={
+                        "project_id": str(issue.project_id),
+                        "issue_id": str(issue.id),
+                        "issue_key": issue.issue_key,
+                        "comment_id": str(comment.id),
+                        "parent_comment_id": str(parent_comment.id),
+                        "parent_author_id": str(parent_comment.author_id),
+                        "visibility": visibility,
+                    },
+                    idempotency_key=build_outbox_idempotency_key(
+                        "COMMENT_REPLIED", "issue_comment", comment.id
+                    ),
+                )
+                enqueued_outbox = True
+        else:
+            comment_targets = {
+                uid
+                for uid in (issue.assignee_id, issue.reporter_id)
+                if uid is not None and uid != org_ctx.user.id and uid not in mentioned_id_set
+            }
+            if comment_targets:
+                await enqueue_notification_outbox(
+                    self.db,
+                    organization_id=org_ctx.organization.id,
+                    event_type="COMMENT_CREATED",
+                    aggregate_type="issue_comment",
+                    aggregate_id=comment.id,
+                    actor_user_id=org_ctx.user.id,
+                    payload={
+                        "project_id": str(issue.project_id),
+                        "issue_id": str(issue.id),
+                        "issue_key": issue.issue_key,
+                        "comment_id": str(comment.id),
+                        "visibility": visibility,
+                    },
+                    idempotency_key=build_outbox_idempotency_key(
+                        "COMMENT_CREATED", "issue_comment", comment.id
+                    ),
+                )
+                enqueued_outbox = True
+
         await self.db.commit()
+        if enqueued_outbox:
+            dispatch_notification_outbox(org_ctx.organization.id)
 
         await publish_realtime_event(
             event_type=history_event,
@@ -546,7 +633,33 @@ class CommentService:
         )
         loaded = await self._load_comment_full(comment.id)
         out = self._to_read(loaded)
+        if newly_mentioned_ids:
+            await enqueue_notification_outbox(
+                self.db,
+                organization_id=org_ctx.organization.id,
+                event_type="COMMENT_MENTIONED",
+                aggregate_type="issue_comment",
+                aggregate_id=comment.id,
+                actor_user_id=org_ctx.user.id,
+                payload={
+                    "project_id": str(out.project_id),
+                    "issue_id": str(out.issue_id),
+                    "comment_id": str(out.id),
+                    "mentioned_user_ids": newly_mentioned_ids,
+                    "visibility": out.visibility,
+                },
+                idempotency_key=build_outbox_idempotency_key(
+                    "COMMENT_MENTIONED",
+                    "issue_comment",
+                    comment.id,
+                    "edit",
+                    comment.edited_at.isoformat(),
+                    ",".join(sorted(newly_mentioned_ids)),
+                ),
+            )
         await self.db.commit()
+        if newly_mentioned_ids:
+            dispatch_notification_outbox(org_ctx.organization.id)
 
         await publish_realtime_event(
             event_type="COMMENT_UPDATED",

@@ -18,7 +18,10 @@ from app.modules.auth.router import router as auth_router
 from app.modules.boards.router import router as boards_router
 from app.modules.comments.router import router as comments_router
 from app.modules.issues.router import router as issues_router
-from app.modules.notifications.router import router as audit_router
+from app.modules.notifications.router import (
+    notifications_router,
+    router as audit_router,
+)
 from app.modules.organizations.router import router as orgs_router
 from app.modules.projects.router import router as projects_router
 from app.modules.sprints.router import router as sprints_router
@@ -151,6 +154,7 @@ def create_app() -> FastAPI:
     app.include_router(issues_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(comments_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(attachments_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(notifications_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(audit_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(ws_router, prefix=cfg.API_V1_PREFIX)
 

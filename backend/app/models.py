@@ -13,7 +13,12 @@ from app.modules.issues.models import (  # noqa: F401
     IssueLabel,
     IssueLink,
 )
-from app.modules.notifications.models import AuditEvent  # noqa: F401
+from app.modules.notifications.models import (  # noqa: F401
+    AuditEvent,
+    Notification,
+    NotificationOutbox,
+    NotificationPreference,
+)
 from app.modules.organizations.models import (  # noqa: F401
     Organization,
     OrganizationInvitation,

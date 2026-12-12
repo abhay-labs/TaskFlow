@@ -27,6 +27,11 @@ from app.modules.boards.schemas import (
     BoardWarningRead,
 )
 from app.modules.issues.history import record_issue_history
+from app.modules.notifications.outbox import (
+    build_outbox_idempotency_key,
+    enqueue_notification_outbox,
+)
+from app.workers.tasks import dispatch_notification_outbox
 from app.modules.issues.models import (
     Issue,
     IssueComponent,
@@ -911,6 +916,30 @@ class BoardService:
                 new_value=to_st.status_key,
                 metadata={"board_id": str(board.id), "column_id": str(target_col.id)},
             )
+            await enqueue_notification_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                event_type="ISSUE_STATUS_CHANGED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=org_ctx.user.id,
+                payload={
+                    "project_id": str(issue.project_id),
+                    "issue_id": str(issue.id),
+                    "issue_key": issue.issue_key,
+                    "old_status": old_status,
+                    "new_status": to_st.status_key,
+                    "visibility": "EXTERNAL",
+                },
+                idempotency_key=build_outbox_idempotency_key(
+                    "ISSUE_STATUS_CHANGED",
+                    "issue",
+                    issue.id,
+                    f"v{issue.version + 1}",
+                    old_status,
+                    to_st.status_key,
+                ),
+            )
 
         if "sprint_id" in payload.model_fields_set and payload.sprint_id != issue.sprint_id:
             if payload.sprint_id is not None:
@@ -999,6 +1028,8 @@ class BoardService:
             project_defs=project_defs,
         )
         await self.db.commit()
+        if status_changed:
+            dispatch_notification_outbox(org_ctx.organization.id)
 
         vis = "INTERNAL" if board.visibility != "PROJECT" else "EXTERNAL"
         await publish_realtime_event(

@@ -138,6 +138,7 @@ class IssueAssigneeUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     assignee_id: Optional[uuid.UUID] = None
+    expected_version: Optional[int] = Field(default=None, ge=1)
 
 
 class IssueStatusUpdateRequest(BaseModel):

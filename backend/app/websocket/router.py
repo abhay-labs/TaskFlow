@@ -20,7 +20,7 @@ router = APIRouter(tags=["WebSockets"])
 async def subscribe_room(
     websocket: WebSocket,
     org_id: uuid.UUID = Query(...),
-    channel: str = Query(..., description="directory | audit | project:<uuid> | board:<uuid>"),
+    channel: str = Query(..., description="directory | audit | user:me | project:<uuid> | board:<uuid>"),
     token: str = Query(...),
     db: AsyncSession = Depends(get_db),
 ) -> None:
@@ -77,7 +77,9 @@ async def subscribe_room(
         if membership is not None:
             effective_role = membership.role
 
-        if channel == "directory":
+        if channel == "user:me":
+            allowed = user.is_superadmin or (membership is not None)
+        elif channel == "directory":
             allowed = user.is_superadmin or (
                 membership is not None
                 and org_role_has_permission(membership.role, OrgPermission.VIEW_DIRECTORY)
@@ -185,7 +187,8 @@ async def subscribe_room(
         await clear_tenant_context(db)
 
     await ws_manager.ensure_pubsub_listener()
-    room_key = f"org:{org_id}:{channel}"
+    resolved_channel = f"user:{user.id}" if channel == "user:me" else channel
+    room_key = f"org:{org_id}:{resolved_channel}"
     await ws_manager.connect(room_key, websocket, role=effective_role)
     await websocket.send_json({"type": "subscribed", "room": room_key, "role": effective_role})
     try:

@@ -14,6 +14,7 @@ async def publish_realtime_event(
     organization_id: uuid.UUID,
     project_id: Optional[uuid.UUID] = None,
     board_id: Optional[uuid.UUID] = None,
+    recipient_user_id: Optional[uuid.UUID] = None,
     visibility: str = "EXTERNAL",
     payload: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
@@ -24,6 +25,7 @@ async def publish_realtime_event(
         "organization_id": str(organization_id),
         "project_id": str(project_id) if project_id else None,
         "board_id": str(board_id) if board_id else None,
+        "recipient_user_id": str(recipient_user_id) if recipient_user_id else None,
         "visibility": visibility,
         "occurred_at": datetime.now(timezone.utc).isoformat(),
         "payload": payload or {},

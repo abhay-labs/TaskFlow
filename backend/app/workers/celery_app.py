@@ -18,10 +18,19 @@ celery_app.conf.update(
     enable_utc=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
+    task_soft_time_limit=30,
+    task_time_limit=45,
     task_default_queue="celery",
     task_routes={
+        "taskflow.notifications.*": {"queue": "notifications"},
         "taskflow.email.*": {"queue": "email"},
         "taskflow.files.*": {"queue": "file_cleanup"},
+    },
+    beat_schedule={
+        "recover-notification-outbox-every-30s": {
+            "task": "taskflow.notifications.recover_outbox",
+            "schedule": 30.0,
+        },
     },
 )
 

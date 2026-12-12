@@ -1,9 +1,40 @@
 from datetime import datetime
-from typing import Optional
+from typing import Any, Optional
 import uuid
-from sqlalchemy import DateTime, ForeignKey, Index, JSON, String, Uuid
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    JSON,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from app.database.base import Base, UUIDPrimaryKeyMixin, utc_now
+from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
+
+NOTIFICATION_EVENT_TYPES: tuple[str, ...] = (
+    "ISSUE_ASSIGNED",
+    "ISSUE_MENTIONED",
+    "COMMENT_MENTIONED",
+    "COMMENT_REPLIED",
+    "COMMENT_CREATED",
+    "ISSUE_STATUS_CHANGED",
+    "ISSUE_PRIORITY_CHANGED",
+    "ISSUE_DUE_DATE_CHANGED",
+)
+
+OUTBOX_STATUSES: tuple[str, ...] = (
+    "PENDING",
+    "PROCESSING",
+    "PROCESSED",
+    "FAILED",
+    "DEAD_LETTER",
+)
 
 
 class AuditEvent(Base, UUIDPrimaryKeyMixin):
@@ -38,3 +69,133 @@ class AuditEvent(Base, UUIDPrimaryKeyMixin):
     )
 
     actor = relationship("User")
+
+
+class NotificationOutbox(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Transactional outbox ensuring zero lost notification events across broker/worker outages."""
+
+    __tablename__ = "notification_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('PENDING', 'PROCESSING', 'PROCESSED', 'FAILED', 'DEAD_LETTER')",
+            name="ck_notification_outbox_status_valid",
+        ),
+        CheckConstraint("attempt_count >= 0", name="ck_notification_outbox_attempt_nonneg"),
+        Index("ix_notification_outbox_poll", "status", "available_at"),
+        Index("ix_notification_outbox_org_status", "organization_id", "status", "created_at"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    event_type: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    aggregate_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    aggregate_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    actor_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(180), unique=True, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", nullable=False)
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+    locked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    processed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class Notification(Base, UUIDPrimaryKeyMixin):
+    """Per-user, organization-isolated notification inbox entry."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint("recipient_user_id", "idempotency_key", name="uq_notifications_recipient_idem"),
+        Index(
+            "ix_notifications_org_recipient_read_created",
+            "organization_id",
+            "recipient_user_id",
+            "is_read",
+            "created_at",
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    recipient_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    actor_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    event_type: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(String(500), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    resource_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    issue_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("issues.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    comment_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("issue_comments.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    visibility: Mapped[str] = mapped_column(String(20), default="EXTERNAL", nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(180), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class NotificationPreference(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Per-user notification delivery and event opt-in/out settings scoped to an organization."""
+
+    __tablename__ = "notification_preferences"
+    __table_args__ = (
+        UniqueConstraint("organization_id", "user_id", name="uq_notification_prefs_org_user"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    in_app_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    email_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    preferences_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)

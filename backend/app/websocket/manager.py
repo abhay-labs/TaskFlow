@@ -120,10 +120,13 @@ class ConnectionManager:
         rooms: list[str] = []
         proj_id = event.get("project_id")
         board_id = event.get("board_id")
+        recipient_id = event.get("recipient_user_id")
         if proj_id:
             rooms.append(f"org:{org_id}:project:{proj_id}")
         if board_id:
             rooms.append(f"org:{org_id}:board:{board_id}")
+        if recipient_id:
+            rooms.append(f"org:{org_id}:user:{recipient_id}")
         for room in rooms:
             await self.broadcast_room(room, event)
 

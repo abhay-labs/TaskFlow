@@ -40,3 +40,9 @@
    - `POST /organizations/{org_id}/issues/{issue_id}/comments` (supports optional `parent_comment_id` and `mention_user_ids`; server computes `thread_depth`, locks reply visibility to parent, rejects depth > 4 & cross-boundary parents, persists `comment_mentions`, publishes `COMMENT_CREATED` / `COMMENT_REPLIED` / `COMMENT_MENTIONED`)
    - `PATCH /organizations/{org_id}/comments/{comment_id}` (edits content & syncs validated `mention_user_ids`; locks reply/replied-parent visibility; publishes `COMMENT_UPDATED` / `COMMENT_MENTIONED`)
    - `DELETE /organizations/{org_id}/comments/{comment_id}` (author/moderator only; scrubs text to `[Comment deleted]`, clears `comment_mentions`, preserves child replies, publishes `COMMENT_DELETED`)
+8. **Notifications & Preferences Backend (Live in Stage 5C — see `NOTIFICATION_ARCHITECTURE.md`):**
+   - `GET /organizations/{org_id}/notifications?is_read=...&event_type=...&page=1&page_size=25` (authenticated user's org-scoped notifications with unread count & pagination)
+   - `GET /organizations/{org_id}/notifications/unread-count`
+   - `PATCH /organizations/{org_id}/notifications/{notification_id}/read` (owner check + idempotent `read_at`)
+   - `POST /organizations/{org_id}/notifications/read-batch` (bounded `notification_ids` list up to 100 or `mark_all: true`)
+   - `GET /organizations/{org_id}/notification-preferences` & `PUT /organizations/{org_id}/notification-preferences` (authenticated user's event/channel preferences with safe enabled defaults; zero SMTP sending in Stage 5C)
