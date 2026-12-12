@@ -15,7 +15,12 @@ import { MembersPage } from "@/features/organizations/MembersPage";
 import { OrganizationOverviewPage } from "@/features/organizations/OrganizationOverviewPage";
 import { OrganizationSettingsPage } from "@/features/organizations/OrganizationSettingsPage";
 import { GuestProjectsPage } from "@/features/projects/GuestProjectsPage";
+import { ProjectDetailPage } from "@/features/projects/ProjectDetailPage";
+import { ProjectSettingsPage } from "@/features/projects/ProjectSettingsPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
+import { IssueDetailPage } from "@/features/issues/IssueDetailPage";
+import { MyIssuesPage } from "@/features/issues/MyIssuesPage";
+import { ProjectIssuesPage } from "@/features/issues/ProjectIssuesPage";
 import { ProfileSessionsPage } from "@/features/settings/ProfileSessionsPage";
 import { TeamDetailPage } from "@/features/teams/TeamDetailPage";
 import { TeamsPage } from "@/features/teams/TeamsPage";
@@ -49,6 +54,11 @@ export function AppRoutesSwitch() {
         <Route element={<AppShell />}>
           <Route path="/profile" element={<ProfileSessionsPage />} />
           <Route path="/guest/projects" element={<GuestProjectsPage />} />
+          <Route path="/my-issues" element={<MyIssuesPage />} />
+          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+          <Route path="/projects/:projectId/issues" element={<ProjectIssuesPage />} />
+          <Route path="/projects/:projectId/issues/:issueId" element={<IssueDetailPage />} />
+          <Route path="/projects/:projectId/settings" element={<ProjectSettingsPage />} />
 
           <Route element={<ProtectedRoute disallowGuest />}>
             <Route path="/overview" element={<OrganizationOverviewPage />} />

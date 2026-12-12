@@ -1,6 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { FolderKanban, Lock } from "lucide-react";
+import { ArrowRight, FolderKanban, Lock } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { taskflowApi } from "@/services/taskflow-api";
 
@@ -52,7 +54,7 @@ export function GuestProjectsPage() {
                   <Badge variant="secondary">{p.my_project_role}</Badge>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs text-muted-foreground">
+              <CardContent className="space-y-3 text-xs text-muted-foreground">
                 <p>Organization: {p.organization_name}</p>
                 <div className="flex flex-wrap gap-1 pt-1">
                   {p.my_permissions.map((perm) => (
@@ -60,6 +62,14 @@ export function GuestProjectsPage() {
                       {perm}
                     </Badge>
                   ))}
+                </div>
+                <div className="pt-2">
+                  <Link to={`/projects/${p.id}/issues?org=${encodeURIComponent(p.organization_id)}`}>
+                    <Button size="sm" variant="outline">
+                      Open Shared Issues
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Button>
+                  </Link>
                 </div>
               </CardContent>
             </Card>

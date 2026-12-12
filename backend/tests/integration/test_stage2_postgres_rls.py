@@ -95,7 +95,7 @@ async def test_postgres_rls_roles_policies_and_function_acls(pg_clean_db: AsyncE
                 text("SELECT tablename, qual, with_check FROM pg_policies WHERE schemaname = 'public'")
             )
         ).all()
-        assert len(policies) == 10
+        assert len(policies) == 20
         for tbl, qual, with_check in policies:
             assert "rls_bypass" not in (qual or ""), f"Unsafe rls_bypass in {tbl}"
             assert "rls_bypass" not in (with_check or ""), f"Unsafe rls_bypass in {tbl}"
@@ -122,6 +122,7 @@ async def test_postgres_rls_roles_policies_and_function_acls(pg_clean_db: AsyncE
         assert "tf_list_user_projects" not in procs
         assert procs["tf_list_my_memberships"] == ("taskflow_rls_fn", True, False, True, False)
         assert procs["tf_list_my_projects"] == ("taskflow_rls_fn", True, False, True, False)
+        assert procs["tf_list_my_issues"] == ("taskflow_rls_fn", True, False, True, False)
         assert procs["tf_lookup_org_invite_by_token_hash"] == ("taskflow_rls_fn", True, False, True, False)
         assert procs["tf_lookup_project_invite_by_token_hash"] == ("taskflow_rls_fn", True, False, True, False)
         assert procs["tf_insert_global_audit_event"] == ("taskflow_rls_fn", True, False, True, False)

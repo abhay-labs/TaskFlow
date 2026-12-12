@@ -15,8 +15,11 @@
    - `GET/POST/DELETE /organizations/{org_id}/invitations`, `POST /invitations/organizations/{token}/accept`.
    - `GET/POST/GET-detail/PATCH/DELETE /organizations/{org_id}/teams` and `POST/DELETE /organizations/{org_id}/teams/{team_id}/members`.
    - `GET /organizations/{org_id}/permissions` (live RBAC matrix) & `GET /organizations/{org_id}/audit-logs` (append-only, paginated).
-3. **Projects & External Guest Foundation (Stage 2 Live) + Planned Issue/Workflow/Board APIs (Stage 3+):**
-   - Stage 2 Live: `POST/GET /organizations/{org_id}/projects`, `GET /organizations/{org_id}/projects/{project_id}`, `GET/POST/PATCH/DELETE /organizations/{org_id}/projects/{project_id}/members`, `GET/POST/DELETE /organizations/{org_id}/projects/{project_id}/invitations`, `GET /invitations/projects/{token}/preview`, `POST /invitations/projects/{token}/{accept,accept-register}`, `GET .../internal-comments-access`, `GET .../attachments/access`.
-   - Stage 3+ Planned: issues, counters, workflows, statuses, transitions, boards, swimlanes, quick filters, sprints, reports, and automation rules.
+3. **Projects, Issues, Metadata & External Guest Access (Live in Stage 3):**
+   - Projects & Members: `POST/GET /organizations/{org_id}/projects`, `GET/PATCH /organizations/{org_id}/projects/{project_id}`, `POST .../archive`, `POST .../restore`, `GET .../statistics`, `GET/POST/PATCH/DELETE .../members`, `GET/POST/DELETE .../invitations`, `GET/POST /invitations/projects/{token}/{preview,accept,accept-register}`, `GET .../internal-comments-access`, `GET .../attachments/access`.
+   - Labels & Components: `GET/POST/PATCH/DELETE /organizations/{org_id}/projects/{project_id}/labels` & `/components`.
+   - Custom Fields: `GET/POST/PATCH/DELETE /organizations/{org_id}/projects/{project_id}/custom-fields` and `GET/PUT /organizations/{org_id}/issues/{issue_id}/custom-fields`.
+   - Issues, Links, Comments, History & Search: `GET /users/me/issues`, `POST/GET /organizations/{org_id}/projects/{project_id}/issues`, `GET /organizations/{org_id}/projects/{project_id}/search`, `GET/PATCH /organizations/{org_id}/issues/{issue_id}`, `GET /organizations/{org_id}/issues/key/{issue_key}`, `POST .../{archive,restore}`, `PATCH .../{assignee,status}`, `GET/POST/DELETE .../links`, `GET/POST .../comments`, `PATCH/DELETE /organizations/{org_id}/comments/{comment_id}`, `GET .../history`. *(See `STAGE3_API_DOCUMENTATION.md`.)*
+   - Stage 4+ Planned: custom workflows, boards, swimlanes, quick filters, sprints, reports, MinIO attachment uploads, and automation rules.
 4. **WebSocket Endpoints:**
    - `WSS /api/v1/ws/subscribe?org_id=...&channel=...&token=...` (Live in Stage 2; validates JWT + JTI/SID revocation + tenant membership + strict Guest exclusion on `directory`, `audit`, and unassigned `project:<uuid>` channels)

@@ -1,5 +1,6 @@
+from typing import Optional
 import uuid
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.permissions import OrgPermission, ProjectPermission
@@ -11,11 +12,16 @@ from app.modules.auth.schemas import TokenResponse, UserRead
 from app.modules.organizations.dependencies import OrganizationContext, require_org_access
 from app.modules.projects.dependencies import (
     ProjectContext,
-    get_effective_project_permissions,
     require_project_access,
 )
 from app.modules.projects.schemas import (
     AssignedProjectRead,
+    ComponentCreateRequest,
+    ComponentRead,
+    ComponentUpdateRequest,
+    LabelCreateRequest,
+    LabelRead,
+    LabelUpdateRequest,
     ProjectCreateRequest,
     ProjectInviteAcceptRegisterRequest,
     ProjectInviteAcceptResponse,
@@ -26,6 +32,8 @@ from app.modules.projects.schemas import (
     ProjectMemberRead,
     ProjectMemberUpdateRequest,
     ProjectRead,
+    ProjectStatisticsRead,
+    ProjectUpdateRequest,
 )
 from app.modules.projects.service import ProjectFoundationService
 
@@ -59,21 +67,62 @@ async def create_project(
 
 @router.get("/organizations/{org_id}/projects", response_model=list[ProjectRead])
 async def list_organization_projects(
+    status_filter: str = Query(default="ACTIVE", alias="status", pattern=r"^(ACTIVE|ARCHIVED|ALL)$"),
+    q: Optional[str] = Query(default=None, max_length=100),
     ctx: OrganizationContext = Depends(require_org_access()),
     db: AsyncSession = Depends(get_db),
 ) -> list[ProjectRead]:
     service = ProjectFoundationService(db)
-    return await service.list_org_projects(ctx)
+    return await service.list_org_projects(ctx, status_filter=status_filter, query_text=q)
 
 
 @router.get("/organizations/{org_id}/projects/{project_id}", response_model=ProjectRead)
 async def get_project(
     pctx: ProjectContext = Depends(require_project_access(ProjectPermission.VIEW_PROJECT)),
+    db: AsyncSession = Depends(get_db),
 ) -> ProjectRead:
-    out = ProjectRead.model_validate(pctx.project)
-    out.my_project_role = pctx.effective_role
-    out.my_permissions = get_effective_project_permissions(pctx.effective_role)
-    return out
+    service = ProjectFoundationService(db)
+    return await service.get_project_detail(pctx)
+
+
+@router.patch("/organizations/{org_id}/projects/{project_id}", response_model=ProjectRead)
+async def update_project(
+    payload: ProjectUpdateRequest,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.EDIT_PROJECT_SETTINGS)),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectRead:
+    service = ProjectFoundationService(db)
+    return await service.update_project(pctx, payload, request=request)
+
+
+@router.post("/organizations/{org_id}/projects/{project_id}/archive", response_model=ProjectRead)
+async def archive_project(
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.ARCHIVE_PROJECT)),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectRead:
+    service = ProjectFoundationService(db)
+    return await service.archive_project(pctx, request=request)
+
+
+@router.post("/organizations/{org_id}/projects/{project_id}/restore", response_model=ProjectRead)
+async def restore_project(
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.ARCHIVE_PROJECT)),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectRead:
+    service = ProjectFoundationService(db)
+    return await service.restore_project(pctx, request=request)
+
+
+@router.get("/organizations/{org_id}/projects/{project_id}/statistics", response_model=ProjectStatisticsRead)
+async def get_project_statistics(
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.VIEW_PROJECT)),
+    db: AsyncSession = Depends(get_db),
+) -> ProjectStatisticsRead:
+    service = ProjectFoundationService(db)
+    return await service.get_statistics(pctx)
 
 
 @router.get("/organizations/{org_id}/projects/{project_id}/internal-comments-access")
@@ -115,7 +164,7 @@ async def list_project_members(
 async def add_project_member(
     payload: ProjectMemberAddRequest,
     request: Request,
-    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.ADMINISTER_PROJECT)),
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_MEMBERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectMemberRead:
     service = ProjectFoundationService(db)
@@ -130,7 +179,7 @@ async def update_project_member(
     membership_id: uuid.UUID,
     payload: ProjectMemberUpdateRequest,
     request: Request,
-    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.ADMINISTER_PROJECT)),
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_MEMBERS)),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectMemberRead:
     service = ProjectFoundationService(db)
@@ -141,12 +190,115 @@ async def update_project_member(
 async def remove_project_member(
     membership_id: uuid.UUID,
     request: Request,
-    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.ADMINISTER_PROJECT)),
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_MEMBERS)),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     service = ProjectFoundationService(db)
     await service.remove_member(pctx, membership_id, request=request)
     return {"message": "Project member removed"}
+
+
+@router.get("/organizations/{org_id}/projects/{project_id}/labels", response_model=list[LabelRead])
+async def list_project_labels(
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.VIEW_PROJECT)),
+    db: AsyncSession = Depends(get_db),
+) -> list[LabelRead]:
+    service = ProjectFoundationService(db)
+    return await service.list_labels(pctx)
+
+
+@router.post(
+    "/organizations/{org_id}/projects/{project_id}/labels",
+    response_model=LabelRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_project_label(
+    payload: LabelCreateRequest,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_LABELS)),
+    db: AsyncSession = Depends(get_db),
+) -> LabelRead:
+    service = ProjectFoundationService(db)
+    return await service.create_label(pctx, payload, request=request)
+
+
+@router.patch(
+    "/organizations/{org_id}/projects/{project_id}/labels/{label_id}",
+    response_model=LabelRead,
+)
+async def update_project_label(
+    label_id: uuid.UUID,
+    payload: LabelUpdateRequest,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_LABELS)),
+    db: AsyncSession = Depends(get_db),
+) -> LabelRead:
+    service = ProjectFoundationService(db)
+    return await service.update_label(pctx, label_id, payload, request=request)
+
+
+@router.delete("/organizations/{org_id}/projects/{project_id}/labels/{label_id}")
+async def delete_project_label(
+    label_id: uuid.UUID,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_LABELS)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    service = ProjectFoundationService(db)
+    await service.delete_label(pctx, label_id, request=request)
+    return {"message": "Label deleted"}
+
+
+@router.get("/organizations/{org_id}/projects/{project_id}/components", response_model=list[ComponentRead])
+async def list_project_components(
+    include_archived: bool = False,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.VIEW_PROJECT)),
+    db: AsyncSession = Depends(get_db),
+) -> list[ComponentRead]:
+    service = ProjectFoundationService(db)
+    return await service.list_components(pctx, include_archived=include_archived)
+
+
+@router.post(
+    "/organizations/{org_id}/projects/{project_id}/components",
+    response_model=ComponentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_project_component(
+    payload: ComponentCreateRequest,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_COMPONENTS)),
+    db: AsyncSession = Depends(get_db),
+) -> ComponentRead:
+    service = ProjectFoundationService(db)
+    return await service.create_component(pctx, payload, request=request)
+
+
+@router.patch(
+    "/organizations/{org_id}/projects/{project_id}/components/{component_id}",
+    response_model=ComponentRead,
+)
+async def update_project_component(
+    component_id: uuid.UUID,
+    payload: ComponentUpdateRequest,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_COMPONENTS)),
+    db: AsyncSession = Depends(get_db),
+) -> ComponentRead:
+    service = ProjectFoundationService(db)
+    return await service.update_component(pctx, component_id, payload, request=request)
+
+
+@router.delete("/organizations/{org_id}/projects/{project_id}/components/{component_id}")
+async def delete_project_component(
+    component_id: uuid.UUID,
+    request: Request,
+    pctx: ProjectContext = Depends(require_project_access(ProjectPermission.MANAGE_COMPONENTS)),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    service = ProjectFoundationService(db)
+    await service.delete_component(pctx, component_id, request=request)
+    return {"message": "Component deleted"}
 
 
 @router.get(

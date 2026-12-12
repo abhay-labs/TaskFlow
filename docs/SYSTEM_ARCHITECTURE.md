@@ -27,7 +27,8 @@ flowchart TB
     Prom -.->|postgres_exporter| PG
 ```
 
-## Key Architectural Contracts (Verified Through Stage 2)
-- **Auth Separation:** Local email/password authentication (Argon2id + JWT with `iss`/`aud`/`jti`/`sid` + rotating HttpOnly refresh cookies + double-submit `X-CSRF-Token` + Redis rate limiting and session/JTI revocation) is live in Stage 2; `IdentityProvider` in `app/integrations/oidc.py` keeps Keycloak/Entra ID/Okta pluggable in a dedicated milestone (`GET /api/v1/auth/oidc/providers`).
+## Key Architectural Contracts (Verified Through Stage 3)
+- **Auth Separation:** Local email/password authentication (Argon2id + JWT with `iss`/`aud`/`jti`/`sid` + rotating HttpOnly refresh cookies + double-submit `X-CSRF-Token` + Redis rate limiting and session/JTI revocation) is live; `IdentityProvider` in `app/integrations/oidc.py` keeps Keycloak/Entra ID/Okta pluggable in a dedicated milestone (`GET /api/v1/auth/oidc/providers`).
 - **No Sensitive Data in Observability:** `/metrics`, structured JSON logs, and `audit_events` (`redact_sensitive`) omit passwords, tokens, API secrets, and PII.
-- **Strict Tenant Isolation:** Application `organization_id` filters + PostgreSQL RLS (`SET LOCAL app.current_org_id` / `app.rls_bypass`) under the dedicated `taskflow_app` (`NOBYPASSRLS`) runtime DB role, enforced across FastAPI HTTP, WebSockets (`/api/v1/ws/subscribe`), and Celery tasks (`taskflow.organizations.tenant_digest`).
+- **Strict Tenant Isolation & Cryptographic Function Auth:** Application `organization_id` filters + fail-closed PostgreSQL RLS (`SET LOCAL app.current_org_id`, zero `app.rls_bypass` GUC) under `taskflow_app` (`NOBYPASSRLS`) across all 20 Stage 2 + Stage 3 tenant tables, `tf_*` JWT-bound `SECURITY DEFINER` bootstrap routines, isolated `taskflow_superadmin` `NullPool` sessions, WebSockets (`/api/v1/ws/subscribe`), and Celery tasks (`taskflow.organizations.tenant_digest`).
+- **Stage 3 Project & Issue Engine:** Atomic row-locked project issue numbering (`projects.next_issue_number`), hierarchy & cycle validation, canonical links, typed custom fields, server-enforced `INTERNAL`/`EXTERNAL` comments, append-only `issue_history` (`UPDATE`/`DELETE` revoked), and PostgreSQL GIN full-text search.

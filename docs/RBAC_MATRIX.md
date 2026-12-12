@@ -27,7 +27,10 @@ TaskFlow enforces **two-tier authorization** in backend FastAPI dependencies (`a
 | Create, start & complete Sprints | Yes | Yes | No | No | **No** |
 | Configure Board columns, WIP, Swimlanes | Yes | Yes | No | No | **No** |
 | Manage Workflows, Transition Permissions | Yes | No | No | No | **No** |
-| Manage Project Members & Automation Rules | Yes | No | No | No | **No** |
+| Manage Project Members & Automation Rules | Yes | Limited (Stage 3: non-`PROJECT_ADMIN` members) | No | No | **No** |
+| Manage Labels, Components & Custom Fields (Stage 3) | Yes | Yes | No | No | **No** |
+| Assign & Transition Basic Issues (Stage 3) | Yes | Yes | Yes | No | **No** |
+| Archive Issues (Stage 3) | Yes | Limited (non-`EPIC` w/o active children) | No | No | **No** |
 
 ## 3. External Guest Hard Guardrails (Implemented & Tested in Stage 2)
 1. **Explicit Project Allowlist:** A `GUEST` user cannot see or access any project in the organization unless explicitly added to `project_memberships` (`GET /organizations/{org_id}/projects`, `GET /organizations/{org_id}/projects/{project_id}`, `GET /users/me/projects`).

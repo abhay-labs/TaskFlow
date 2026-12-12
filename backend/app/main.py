@@ -14,6 +14,8 @@ from app.database.redis import close_redis, get_redis, init_redis
 from app.database.session import get_db
 from app.integrations.storage import get_storage_backend
 from app.modules.auth.router import router as auth_router
+from app.modules.comments.router import router as comments_router
+from app.modules.issues.router import router as issues_router
 from app.modules.notifications.router import router as audit_router
 from app.modules.organizations.router import router as orgs_router
 from app.modules.projects.router import router as projects_router
@@ -136,6 +138,8 @@ def create_app() -> FastAPI:
     app.include_router(orgs_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(teams_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(projects_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(issues_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(comments_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(audit_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(ws_router, prefix=cfg.API_V1_PREFIX)
 

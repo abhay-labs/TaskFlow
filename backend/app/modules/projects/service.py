@@ -1,17 +1,19 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 import uuid
 from fastapi import Request
-from sqlalchemy import desc, select, text
+from sqlalchemy import desc, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ConflictError, ForbiddenError, NotFoundError
+from app.core.permissions import ProjectPermission, project_role_has_permission
 from app.core.security import generate_opaque_token, hash_password, hash_token
 from app.database.session import set_tenant_context
 from app.modules.auth.models import User
 from app.modules.auth.repository import AuthRepository
 from app.modules.auth.service import AuthService
+from app.modules.issues.models import Issue
 from app.modules.notifications.audit import record_audit_event
 from app.modules.organizations.dependencies import OrganizationContext
 from app.modules.organizations.models import (
@@ -20,9 +22,15 @@ from app.modules.organizations.models import (
     OrganizationSettings,
 )
 from app.modules.projects.dependencies import ProjectContext, get_effective_project_permissions
-from app.modules.projects.models import Project, ProjectInvitation, ProjectMembership
+from app.modules.projects.models import Component, Label, Project, ProjectInvitation, ProjectMembership
 from app.modules.projects.schemas import (
     AssignedProjectRead,
+    ComponentCreateRequest,
+    ComponentRead,
+    ComponentUpdateRequest,
+    LabelCreateRequest,
+    LabelRead,
+    LabelUpdateRequest,
     ProjectCreateRequest,
     ProjectInviteAcceptRegisterRequest,
     ProjectInviteAcceptResponse,
@@ -33,6 +41,8 @@ from app.modules.projects.schemas import (
     ProjectMemberRead,
     ProjectMemberUpdateRequest,
     ProjectRead,
+    ProjectStatisticsRead,
+    ProjectUpdateRequest,
 )
 
 
@@ -41,6 +51,34 @@ class ProjectFoundationService:
         self.db = db
         self.auth_repo = AuthRepository(db)
         self.settings = get_settings()
+
+    async def _validate_internal_org_user(self, organization_id: uuid.UUID, user_id: uuid.UUID) -> User:
+        row = (
+            await self.db.execute(
+                select(OrganizationMembership, User)
+                .join(User, User.id == OrganizationMembership.user_id)
+                .where(
+                    OrganizationMembership.organization_id == organization_id,
+                    OrganizationMembership.user_id == user_id,
+                    OrganizationMembership.status == "ACTIVE",
+                    User.is_active.is_(True),
+                )
+            )
+        ).first()
+        if row is None:
+            raise AppError("Lead user must be an active member of this organization", code="invalid_project_lead")
+        org_mem, user = row
+        if org_mem.role == "GUEST":
+            raise ForbiddenError("External guests cannot be assigned as lead", code="guest_cannot_be_lead")
+        return user
+
+    @staticmethod
+    def _to_project_read(project: Project, eff_role: Optional[str]) -> ProjectRead:
+        out = ProjectRead.model_validate(project)
+        out.lead_name = project.lead.full_name if getattr(project, "lead", None) is not None else None
+        out.my_project_role = eff_role
+        out.my_permissions = get_effective_project_permissions(eff_role) if eff_role else []
+        return out
 
     async def create_project(
         self,
@@ -61,11 +99,25 @@ class ProjectFoundationService:
         if existing is not None:
             raise ConflictError("Project key already exists in this organization", code="project_key_exists")
 
+        lead_id = payload.lead_id
+        if lead_id is not None:
+            await self._validate_internal_org_user(ctx.organization.id, lead_id)
+        else:
+            lead_id = ctx.user.id
+
         project = Project(
             organization_id=ctx.organization.id,
             key=normalized_key,
             name=payload.name.strip(),
             description=payload.description.strip() if payload.description else None,
+            lead_id=lead_id,
+            category=payload.category,
+            visibility=payload.visibility,
+            status="ACTIVE",
+            start_date=payload.start_date,
+            target_date=payload.target_date,
+            created_by_id=ctx.user.id,
+            next_issue_number=0,
         )
         self.db.add(project)
         await self.db.flush()
@@ -78,6 +130,15 @@ class ProjectFoundationService:
                 role="PROJECT_ADMIN",
             )
         )
+        if lead_id and lead_id != ctx.user.id:
+            self.db.add(
+                ProjectMembership(
+                    organization_id=ctx.organization.id,
+                    project_id=project.id,
+                    user_id=lead_id,
+                    role="PROJECT_LEAD",
+                )
+            )
         await record_audit_event(
             self.db,
             action="PROJECT_CREATED",
@@ -86,19 +147,29 @@ class ProjectFoundationService:
             organization_id=ctx.organization.id,
             actor_id=ctx.user.id,
             request=request,
-            metadata={"key": project.key, "name": project.name},
+            metadata={"key": project.key, "name": project.name, "visibility": project.visibility},
         )
         await self.db.flush()
-        out = ProjectRead.model_validate(project)
-        out.my_project_role = "PROJECT_ADMIN"
-        out.my_permissions = get_effective_project_permissions("PROJECT_ADMIN")
+        loaded = (
+            await self.db.execute(
+                select(Project).options(selectinload(Project.lead)).where(Project.id == project.id)
+            )
+        ).scalar_one()
+        out = self._to_project_read(loaded, "PROJECT_ADMIN")
         await self.db.commit()
         return out
 
-    async def list_org_projects(self, ctx: OrganizationContext) -> list[ProjectRead]:
+    async def list_org_projects(
+        self,
+        ctx: OrganizationContext,
+        *,
+        status_filter: str = "ACTIVE",
+        query_text: Optional[str] = None,
+    ) -> list[ProjectRead]:
         is_org_privileged = ctx.user.is_superadmin or (
             ctx.membership is not None and ctx.membership.role in ("ORG_OWNER", "ORG_ADMIN")
         )
+        is_guest = ctx.membership is not None and ctx.membership.role == "GUEST"
         memberships = list(
             (
                 await self.db.execute(
@@ -113,29 +184,253 @@ class ProjectFoundationService:
         )
         role_by_project = {m.project_id: m.role for m in memberships}
 
-        stmt = select(Project).where(
-            Project.organization_id == ctx.organization.id,
-            Project.deleted_at.is_(None),
+        stmt = (
+            select(Project)
+            .options(selectinload(Project.lead))
+            .where(
+                Project.organization_id == ctx.organization.id,
+                Project.deleted_at.is_(None),
+            )
         )
+        if status_filter == "ACTIVE":
+            stmt = stmt.where(Project.is_archived.is_(False))
+        elif status_filter == "ARCHIVED":
+            stmt = stmt.where(Project.is_archived.is_(True))
+
+        if query_text and query_text.strip():
+            pat = f"%{query_text.strip()}%"
+            stmt = stmt.where(or_(Project.name.ilike(pat), Project.key.ilike(pat)))
+
         if not is_org_privileged:
-            if not role_by_project:
-                return []
-            stmt = stmt.where(Project.id.in_(list(role_by_project.keys())))
+            if is_guest:
+                if not role_by_project:
+                    return []
+                stmt = stmt.where(Project.id.in_(list(role_by_project.keys())))
+            else:
+                if role_by_project:
+                    stmt = stmt.where(
+                        or_(
+                            Project.id.in_(list(role_by_project.keys())),
+                            Project.visibility == "ORGANIZATION",
+                        )
+                    )
+                else:
+                    stmt = stmt.where(Project.visibility == "ORGANIZATION")
 
         stmt = stmt.order_by(Project.key.asc())
         projects = list((await self.db.execute(stmt)).scalars().all())
         results = []
         for p in projects:
-            eff_role = (
-                "GUEST"
-                if (ctx.membership and ctx.membership.role == "GUEST")
-                else role_by_project.get(p.id, "PROJECT_ADMIN" if is_org_privileged else "VIEWER")
-            )
-            item = ProjectRead.model_validate(p)
-            item.my_project_role = eff_role
-            item.my_permissions = get_effective_project_permissions(eff_role)
-            results.append(item)
+            if is_guest:
+                eff_role = "GUEST"
+            elif p.id in role_by_project:
+                eff_role = role_by_project[p.id]
+            elif is_org_privileged:
+                eff_role = "PROJECT_ADMIN"
+            else:
+                eff_role = "VIEWER"
+            results.append(self._to_project_read(p, eff_role))
         return results
+
+    async def get_project_detail(self, pctx: ProjectContext) -> ProjectRead:
+        loaded = (
+            await self.db.execute(
+                select(Project).options(selectinload(Project.lead)).where(Project.id == pctx.project.id)
+            )
+        ).scalar_one()
+        return self._to_project_read(loaded, pctx.effective_role)
+
+    async def update_project(
+        self,
+        pctx: ProjectContext,
+        payload: ProjectUpdateRequest,
+        request: Optional[Request] = None,
+    ) -> ProjectRead:
+        proj = pctx.project
+        if proj.is_archived:
+            raise AppError("Archived project cannot be edited until restored", code="project_archived")
+
+        changes: dict[str, object] = {}
+        if payload.key is not None:
+            if not project_role_has_permission(pctx.effective_role, ProjectPermission.ADMINISTER_PROJECT):
+                raise ForbiddenError(
+                    "Only Project Admins can alter the project key",
+                    code="insufficient_project_permission",
+                )
+            new_key = payload.key.strip().upper()
+            if new_key != proj.key:
+                if proj.next_issue_number > 0:
+                    raise ConflictError(
+                        "Project key cannot change after issues have been created",
+                        code="project_key_locked",
+                    )
+                dup = (
+                    await self.db.execute(
+                        select(Project).where(
+                            Project.organization_id == proj.organization_id,
+                            Project.key == new_key,
+                            Project.id != proj.id,
+                            Project.deleted_at.is_(None),
+                        )
+                    )
+                ).scalar_one_or_none()
+                if dup is not None:
+                    raise ConflictError("Project key already exists in this organization", code="project_key_exists")
+                changes["key"] = f"{proj.key}->{new_key}"
+                proj.key = new_key
+
+        if payload.name is not None:
+            proj.name = payload.name.strip()
+            changes["name"] = proj.name
+        if "description" in payload.model_fields_set:
+            proj.description = payload.description.strip() if payload.description else None
+            changes["description_updated"] = True
+        if payload.category is not None:
+            proj.category = payload.category
+            changes["category"] = proj.category
+        if payload.visibility is not None:
+            proj.visibility = payload.visibility
+            changes["visibility"] = proj.visibility
+        if "start_date" in payload.model_fields_set:
+            proj.start_date = payload.start_date
+        if "target_date" in payload.model_fields_set:
+            proj.target_date = payload.target_date
+        if proj.start_date and proj.target_date and proj.target_date < proj.start_date:
+            raise AppError("target_date cannot precede start_date", code="invalid_project_dates")
+        if "lead_id" in payload.model_fields_set:
+            if payload.lead_id is not None:
+                await self._validate_internal_org_user(proj.organization_id, payload.lead_id)
+            proj.lead_id = payload.lead_id
+            changes["lead_id"] = str(payload.lead_id) if payload.lead_id else None
+
+        await record_audit_event(
+            self.db,
+            action="PROJECT_UPDATED",
+            resource_type="project",
+            resource_id=str(proj.id),
+            organization_id=proj.organization_id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata=changes,
+        )
+        await self.db.flush()
+        out = await self.get_project_detail(pctx)
+        await self.db.commit()
+        return out
+
+    async def archive_project(self, pctx: ProjectContext, request: Optional[Request] = None) -> ProjectRead:
+        proj = pctx.project
+        if not proj.is_archived:
+            proj.is_archived = True
+            proj.status = "ARCHIVED"
+            proj.archived_at = datetime.now(timezone.utc)
+            await record_audit_event(
+                self.db,
+                action="PROJECT_ARCHIVED",
+                resource_type="project",
+                resource_id=str(proj.id),
+                organization_id=proj.organization_id,
+                actor_id=pctx.org_ctx.user.id,
+                request=request,
+                metadata={"key": proj.key},
+            )
+            await self.db.flush()
+            out = await self.get_project_detail(pctx)
+            await self.db.commit()
+            return out
+        return await self.get_project_detail(pctx)
+
+    async def restore_project(self, pctx: ProjectContext, request: Optional[Request] = None) -> ProjectRead:
+        proj = pctx.project
+        if proj.is_archived:
+            proj.is_archived = False
+            proj.status = "ACTIVE"
+            proj.archived_at = None
+            await record_audit_event(
+                self.db,
+                action="PROJECT_RESTORED",
+                resource_type="project",
+                resource_id=str(proj.id),
+                organization_id=proj.organization_id,
+                actor_id=pctx.org_ctx.user.id,
+                request=request,
+                metadata={"key": proj.key},
+            )
+            await self.db.flush()
+            out = await self.get_project_detail(pctx)
+            await self.db.commit()
+            return out
+        return await self.get_project_detail(pctx)
+
+    async def get_statistics(self, pctx: ProjectContext) -> ProjectStatisticsRead:
+        pid = pctx.project.id
+        active_filter = (
+            Issue.project_id == pid,
+            Issue.deleted_at.is_(None),
+            Issue.is_archived.is_(False),
+        )
+        status_rows = (
+            await self.db.execute(
+                select(Issue.status, func.count(Issue.id)).where(*active_filter).group_by(Issue.status)
+            )
+        ).all()
+        status_map = {row[0]: int(row[1]) for row in status_rows}
+        total_issues = sum(status_map.values())
+
+        type_rows = (
+            await self.db.execute(
+                select(Issue.issue_type, func.count(Issue.id)).where(*active_filter).group_by(Issue.issue_type)
+            )
+        ).all()
+        prio_rows = (
+            await self.db.execute(
+                select(Issue.priority, func.count(Issue.id)).where(*active_filter).group_by(Issue.priority)
+            )
+        ).all()
+        archived_count = int(
+            (
+                await self.db.execute(
+                    select(func.count(Issue.id)).where(
+                        Issue.project_id == pid,
+                        Issue.deleted_at.is_(None),
+                        Issue.is_archived.is_(True),
+                    )
+                )
+            ).scalar_one()
+        )
+        overdue_count = int(
+            (
+                await self.db.execute(
+                    select(func.count(Issue.id)).where(
+                        *active_filter,
+                        Issue.due_date.is_not(None),
+                        Issue.due_date < date.today(),
+                        Issue.status.notin_(["RESOLVED", "CLOSED"]),
+                    )
+                )
+            ).scalar_one()
+        )
+        member_count = int(
+            (
+                await self.db.execute(
+                    select(func.count(ProjectMembership.id)).where(ProjectMembership.project_id == pid)
+                )
+            ).scalar_one()
+        )
+
+        return ProjectStatisticsRead(
+            project_id=pid,
+            total_issues=total_issues,
+            open_issues=status_map.get("OPEN", 0),
+            in_progress_issues=status_map.get("IN_PROGRESS", 0),
+            resolved_issues=status_map.get("RESOLVED", 0),
+            closed_issues=status_map.get("CLOSED", 0),
+            archived_issues=archived_count,
+            overdue_issues=overdue_count,
+            member_count=member_count,
+            by_type={row[0]: int(row[1]) for row in type_rows},
+            by_priority={row[0]: int(row[1]) for row in prio_rows},
+        )
 
     async def list_my_assigned_projects(self, access_token: str) -> list[AssignedProjectRead]:
         rows = (
@@ -215,6 +510,13 @@ class ProjectFoundationService:
             raise ForbiddenError(
                 "External guests can only hold the GUEST project role",
                 code="guest_role_cap",
+            )
+        if payload.role == "PROJECT_ADMIN" and not project_role_has_permission(
+            pctx.effective_role, ProjectPermission.ADMINISTER_PROJECT
+        ):
+            raise ForbiddenError(
+                "Only Project Admins or Org Admins can grant the PROJECT_ADMIN role",
+                code="insufficient_project_permission",
             )
 
         existing = (
@@ -296,6 +598,13 @@ class ProjectFoundationService:
         ).scalar_one_or_none()
         if org_mem and org_mem.role == "GUEST" and payload.role != "GUEST":
             raise ForbiddenError("External guests can only hold the GUEST project role", code="guest_role_cap")
+        if (pm.role == "PROJECT_ADMIN" or payload.role == "PROJECT_ADMIN") and not project_role_has_permission(
+            pctx.effective_role, ProjectPermission.ADMINISTER_PROJECT
+        ):
+            raise ForbiddenError(
+                "Only Project Admins or Org Admins can modify or grant PROJECT_ADMIN",
+                code="insufficient_project_permission",
+            )
 
         pm.role = payload.role
         await record_audit_event(
@@ -335,6 +644,13 @@ class ProjectFoundationService:
         ).scalar_one_or_none()
         if pm is None:
             raise NotFoundError("Project membership not found")
+        if pm.role == "PROJECT_ADMIN" and not project_role_has_permission(
+            pctx.effective_role, ProjectPermission.ADMINISTER_PROJECT
+        ):
+            raise ForbiddenError(
+                "Only Project Admins or Org Admins can remove a PROJECT_ADMIN",
+                code="insufficient_project_permission",
+            )
         target_uid = pm.user_id
         await self.db.delete(pm)
         await record_audit_event(
@@ -627,3 +943,297 @@ class ProjectFoundationService:
             project_name=proj.name,
             role=effective_proj_role,
         )
+
+    # --- Labels CRUD (Stage 3) ---
+    async def list_labels(self, pctx: ProjectContext) -> list[LabelRead]:
+        rows = (
+            await self.db.execute(
+                select(Label)
+                .where(Label.project_id == pctx.project.id)
+                .order_by(Label.name.asc())
+            )
+        ).scalars().all()
+        return [LabelRead.model_validate(r) for r in rows]
+
+    async def create_label(
+        self,
+        pctx: ProjectContext,
+        payload: LabelCreateRequest,
+        request: Optional[Request] = None,
+    ) -> LabelRead:
+        if pctx.project.is_archived:
+            raise AppError("Archived project cannot be modified", code="project_archived")
+        clean_name = payload.name.strip()
+        dup = (
+            await self.db.execute(
+                select(Label).where(
+                    Label.project_id == pctx.project.id,
+                    func.lower(Label.name) == clean_name.lower(),
+                )
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            raise ConflictError("Label name already exists in this project", code="label_exists")
+
+        label = Label(
+            organization_id=pctx.org_ctx.organization.id,
+            project_id=pctx.project.id,
+            name=clean_name,
+            color=payload.color.lower(),
+        )
+        self.db.add(label)
+        await self.db.flush()
+        await record_audit_event(
+            self.db,
+            action="PROJECT_LABEL_CREATED",
+            resource_type="label",
+            resource_id=str(label.id),
+            organization_id=pctx.org_ctx.organization.id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata={"project_id": str(pctx.project.id), "name": label.name},
+        )
+        out = LabelRead.model_validate(label)
+        await self.db.commit()
+        return out
+
+    async def update_label(
+        self,
+        pctx: ProjectContext,
+        label_id: uuid.UUID,
+        payload: LabelUpdateRequest,
+        request: Optional[Request] = None,
+    ) -> LabelRead:
+        if pctx.project.is_archived:
+            raise AppError("Archived project cannot be modified", code="project_archived")
+        label = (
+            await self.db.execute(
+                select(Label).where(Label.id == label_id, Label.project_id == pctx.project.id)
+            )
+        ).scalar_one_or_none()
+        if label is None:
+            raise NotFoundError("Label not found", code="label_not_found")
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            dup = (
+                await self.db.execute(
+                    select(Label).where(
+                        Label.project_id == pctx.project.id,
+                        func.lower(Label.name) == clean_name.lower(),
+                        Label.id != label.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if dup is not None:
+                raise ConflictError("Label name already exists in this project", code="label_exists")
+            label.name = clean_name
+        if payload.color is not None:
+            label.color = payload.color.lower()
+        await record_audit_event(
+            self.db,
+            action="PROJECT_LABEL_UPDATED",
+            resource_type="label",
+            resource_id=str(label.id),
+            organization_id=pctx.org_ctx.organization.id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata={"project_id": str(pctx.project.id), "name": label.name},
+        )
+        out = LabelRead.model_validate(label)
+        await self.db.commit()
+        return out
+
+    async def delete_label(
+        self,
+        pctx: ProjectContext,
+        label_id: uuid.UUID,
+        request: Optional[Request] = None,
+    ) -> None:
+        if pctx.project.is_archived:
+            raise AppError("Archived project cannot be modified", code="project_archived")
+        label = (
+            await self.db.execute(
+                select(Label).where(Label.id == label_id, Label.project_id == pctx.project.id)
+            )
+        ).scalar_one_or_none()
+        if label is None:
+            raise NotFoundError("Label not found", code="label_not_found")
+        name = label.name
+        await self.db.delete(label)
+        await record_audit_event(
+            self.db,
+            action="PROJECT_LABEL_DELETED",
+            resource_type="label",
+            resource_id=str(label_id),
+            organization_id=pctx.org_ctx.organization.id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata={"project_id": str(pctx.project.id), "name": name},
+        )
+        await self.db.commit()
+
+    # --- Components CRUD (Stage 3) ---
+    async def list_components(
+        self, pctx: ProjectContext, include_archived: bool = False
+    ) -> list[ComponentRead]:
+        stmt = (
+            select(Component)
+            .options(selectinload(Component.lead))
+            .where(Component.project_id == pctx.project.id)
+        )
+        if not include_archived:
+            stmt = stmt.where(Component.is_archived.is_(False))
+        rows = (await self.db.execute(stmt.order_by(Component.name.asc()))).scalars().all()
+        out = []
+        for r in rows:
+            item = ComponentRead.model_validate(r)
+            item.lead_name = r.lead.full_name if r.lead else None
+            out.append(item)
+        return out
+
+    async def create_component(
+        self,
+        pctx: ProjectContext,
+        payload: ComponentCreateRequest,
+        request: Optional[Request] = None,
+    ) -> ComponentRead:
+        if pctx.project.is_archived:
+            raise AppError("Archived project cannot be modified", code="project_archived")
+        clean_name = payload.name.strip()
+        dup = (
+            await self.db.execute(
+                select(Component).where(
+                    Component.project_id == pctx.project.id,
+                    func.lower(Component.name) == clean_name.lower(),
+                )
+            )
+        ).scalar_one_or_none()
+        if dup is not None:
+            raise ConflictError("Component name already exists in this project", code="component_exists")
+        if payload.lead_id is not None:
+            await self._validate_internal_org_user(pctx.org_ctx.organization.id, payload.lead_id)
+
+        comp = Component(
+            organization_id=pctx.org_ctx.organization.id,
+            project_id=pctx.project.id,
+            name=clean_name,
+            description=payload.description.strip() if payload.description else None,
+            lead_id=payload.lead_id,
+        )
+        self.db.add(comp)
+        await self.db.flush()
+        await record_audit_event(
+            self.db,
+            action="PROJECT_COMPONENT_CREATED",
+            resource_type="component",
+            resource_id=str(comp.id),
+            organization_id=pctx.org_ctx.organization.id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata={"project_id": str(pctx.project.id), "name": comp.name},
+        )
+        loaded = (
+            await self.db.execute(
+                select(Component).options(selectinload(Component.lead)).where(Component.id == comp.id)
+            )
+        ).scalar_one()
+        out = ComponentRead.model_validate(loaded)
+        out.lead_name = loaded.lead.full_name if loaded.lead else None
+        await self.db.commit()
+        return out
+
+    async def update_component(
+        self,
+        pctx: ProjectContext,
+        component_id: uuid.UUID,
+        payload: ComponentUpdateRequest,
+        request: Optional[Request] = None,
+    ) -> ComponentRead:
+        if pctx.project.is_archived:
+            raise AppError("Archived project cannot be modified", code="project_archived")
+        comp = (
+            await self.db.execute(
+                select(Component)
+                .options(selectinload(Component.lead))
+                .where(Component.id == component_id, Component.project_id == pctx.project.id)
+            )
+        ).scalar_one_or_none()
+        if comp is None:
+            raise NotFoundError("Component not found", code="component_not_found")
+        if payload.name is not None:
+            clean_name = payload.name.strip()
+            dup = (
+                await self.db.execute(
+                    select(Component).where(
+                        Component.project_id == pctx.project.id,
+                        func.lower(Component.name) == clean_name.lower(),
+                        Component.id != comp.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if dup is not None:
+                raise ConflictError("Component name already exists in this project", code="component_exists")
+            comp.name = clean_name
+        if "description" in payload.model_fields_set:
+            comp.description = payload.description.strip() if payload.description else None
+        if "lead_id" in payload.model_fields_set:
+            if payload.lead_id is not None:
+                await self._validate_internal_org_user(pctx.org_ctx.organization.id, payload.lead_id)
+            comp.lead_id = payload.lead_id
+        if payload.is_archived is not None:
+            comp.is_archived = payload.is_archived
+
+        await record_audit_event(
+            self.db,
+            action="PROJECT_COMPONENT_UPDATED",
+            resource_type="component",
+            resource_id=str(comp.id),
+            organization_id=pctx.org_ctx.organization.id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata={"project_id": str(pctx.project.id), "name": comp.name},
+        )
+        await self.db.flush()
+        loaded = (
+            await self.db.execute(
+                select(Component)
+                .execution_options(populate_existing=True)
+                .options(selectinload(Component.lead))
+                .where(Component.id == comp.id)
+            )
+        ).scalar_one()
+        out = ComponentRead.model_validate(loaded)
+        out.lead_name = loaded.lead.full_name if loaded.lead else None
+        await self.db.commit()
+        return out
+
+    async def delete_component(
+        self,
+        pctx: ProjectContext,
+        component_id: uuid.UUID,
+        request: Optional[Request] = None,
+    ) -> None:
+        if pctx.project.is_archived:
+            raise AppError("Archived project cannot be modified", code="project_archived")
+        comp = (
+            await self.db.execute(
+                select(Component).where(
+                    Component.id == component_id, Component.project_id == pctx.project.id
+                )
+            )
+        ).scalar_one_or_none()
+        if comp is None:
+            raise NotFoundError("Component not found", code="component_not_found")
+        name = comp.name
+        await self.db.delete(comp)
+        await record_audit_event(
+            self.db,
+            action="PROJECT_COMPONENT_DELETED",
+            resource_type="component",
+            resource_id=str(component_id),
+            organization_id=pctx.org_ctx.organization.id,
+            actor_id=pctx.org_ctx.user.id,
+            request=request,
+            metadata={"project_id": str(pctx.project.id), "name": name},
+        )
+        await self.db.commit()

@@ -50,8 +50,18 @@ class ProjectPermission(str, Enum):
     CREATE_ISSUE = "project:create_issue"
     EDIT_ISSUE = "project:edit_issue"
     MOVE_ISSUE = "project:move_issue"
+    ASSIGN_ISSUE = "project:assign_issue"
+    ARCHIVE_ISSUE = "project:archive_issue"
+    ADD_COMMENT = "project:add_comment"
+    MODERATE_COMMENTS = "project:moderate_comments"
     VIEW_INTERNAL_COMMENTS = "project:view_internal_comments"
     ACCESS_PRIVATE_ATTACHMENTS = "project:access_private_attachments"
+    MANAGE_LABELS = "project:manage_labels"
+    MANAGE_COMPONENTS = "project:manage_components"
+    MANAGE_CUSTOM_FIELDS = "project:manage_custom_fields"
+    EDIT_PROJECT_SETTINGS = "project:edit_settings"
+    MANAGE_MEMBERS = "project:manage_members"
+    ARCHIVE_PROJECT = "project:archive"
     MANAGE_SPRINTS = "project:manage_sprints"
     MANAGE_BOARDS = "project:manage_boards"
     INVITE_GUESTS = "project:invite_guests"
@@ -83,19 +93,24 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
     "GUEST": {
         ProjectPermission.VIEW_PROJECT,
         ProjectPermission.CREATE_ISSUE,
+        ProjectPermission.ADD_COMMENT,  # Restricted strictly to EXTERNAL visibility on server
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
-        # Explicitly EXCLUDES VIEW_INTERNAL_COMMENTS, MANAGE_SPRINTS, MANAGE_BOARDS, ADMINISTER_PROJECT
+        # Explicitly EXCLUDES EDIT_ISSUE, ASSIGN_ISSUE, ARCHIVE_ISSUE, VIEW_INTERNAL_COMMENTS,
+        # MANAGE_LABELS, MANAGE_COMPONENTS, MANAGE_CUSTOM_FIELDS, EDIT_PROJECT_SETTINGS, MANAGE_MEMBERS, ADMINISTER_PROJECT
     },
     "VIEWER": {
         ProjectPermission.VIEW_PROJECT,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
+        # Read-only role: cannot create, edit, assign, archive, comment, or administer
     },
     "DEVELOPER": {
         ProjectPermission.VIEW_PROJECT,
         ProjectPermission.CREATE_ISSUE,
         ProjectPermission.EDIT_ISSUE,
         ProjectPermission.MOVE_ISSUE,
+        ProjectPermission.ASSIGN_ISSUE,
+        ProjectPermission.ADD_COMMENT,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
     },
@@ -104,8 +119,17 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.CREATE_ISSUE,
         ProjectPermission.EDIT_ISSUE,
         ProjectPermission.MOVE_ISSUE,
+        ProjectPermission.ASSIGN_ISSUE,
+        ProjectPermission.ARCHIVE_ISSUE,  # Limited on server: cannot archive EPICs with children
+        ProjectPermission.ADD_COMMENT,
+        ProjectPermission.MODERATE_COMMENTS,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
+        ProjectPermission.MANAGE_LABELS,
+        ProjectPermission.MANAGE_COMPONENTS,
+        ProjectPermission.MANAGE_CUSTOM_FIELDS,
+        ProjectPermission.EDIT_PROJECT_SETTINGS,  # Limited: cannot change project key or archive project
+        ProjectPermission.MANAGE_MEMBERS,  # Limited: cannot grant/revoke PROJECT_ADMIN
         ProjectPermission.MANAGE_SPRINTS,
         ProjectPermission.MANAGE_BOARDS,
         ProjectPermission.INVITE_GUESTS,

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   Building2,
+  CheckSquare,
   ChevronLeft,
   ChevronRight,
   FolderKanban,
@@ -45,11 +46,13 @@ export function AppShell() {
   const navItems: NavItem[] = isGuest
     ? [
         { to: "/guest/projects", label: "Shared Projects", icon: FolderKanban, visible: true },
+        { to: "/my-issues", label: "My Issues", icon: CheckSquare, visible: true },
         { to: "/profile", label: "Profile & Sessions", icon: KeyRound, visible: true },
       ]
     : [
         { to: "/overview", label: "Organization", icon: Building2, visible: true },
         { to: "/projects", label: "Projects", icon: FolderKanban, visible: true },
+        { to: "/my-issues", label: "My Issues", icon: CheckSquare, visible: true },
         {
           to: "/teams",
           label: "Teams",

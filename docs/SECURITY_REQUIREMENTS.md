@@ -20,5 +20,6 @@
 - Strict CORS origin allowlist and HTTP security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
 - WebSocket handshakes validate JWT + JTI blocklist + project membership before `accept()`; unauthorized connections terminate with `1008 Policy Violation`.
 
-## 5. Immutable Audit Logging
-- Security-sensitive operations (login failures, password resets, invitations, role changes, project archive/delete, workflow edits, automation edits) append immutable `audit_logs` records with `actor_id`, `ip_address`, `resource_id`, and `metadata`.
+## 5. Immutable Audit & History Logging
+- Security-sensitive operations append immutable `audit_events` records with `actor_id`, `ip_address`, `resource_id`, and `metadata_json`, and Stage 3 issue lifecycle events append immutable `issue_history` rows in the same DB transaction.
+- Both `audit_events` and `issue_history` revoke `UPDATE` and `DELETE` from runtime database roles (`taskflow_app`, `taskflow_superadmin`), enforce fail-closed PostgreSQL RLS, and isolate `INTERNAL` comment history entries from external `GUEST` users server-side.
