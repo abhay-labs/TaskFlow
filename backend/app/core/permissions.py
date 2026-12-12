@@ -62,6 +62,7 @@ class ProjectPermission(str, Enum):
     EDIT_PROJECT_SETTINGS = "project:edit_settings"
     MANAGE_MEMBERS = "project:manage_members"
     ARCHIVE_PROJECT = "project:archive"
+    MANAGE_WORKFLOWS = "project:manage_workflows"
     MANAGE_SPRINTS = "project:manage_sprints"
     MANAGE_BOARDS = "project:manage_boards"
     INVITE_GUESTS = "project:invite_guests"

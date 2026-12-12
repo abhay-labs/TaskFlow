@@ -18,6 +18,8 @@ import { GuestProjectsPage } from "@/features/projects/GuestProjectsPage";
 import { ProjectDetailPage } from "@/features/projects/ProjectDetailPage";
 import { ProjectSettingsPage } from "@/features/projects/ProjectSettingsPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
+import { ProjectBoardsPage } from "@/features/boards/ProjectBoardsPage";
+import { WorkflowSettingsPage } from "@/features/workflows/WorkflowSettingsPage";
 import { IssueDetailPage } from "@/features/issues/IssueDetailPage";
 import { MyIssuesPage } from "@/features/issues/MyIssuesPage";
 import { ProjectIssuesPage } from "@/features/issues/ProjectIssuesPage";
@@ -56,6 +58,9 @@ export function AppRoutesSwitch() {
           <Route path="/guest/projects" element={<GuestProjectsPage />} />
           <Route path="/my-issues" element={<MyIssuesPage />} />
           <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
+          <Route path="/projects/:projectId/boards" element={<ProjectBoardsPage />} />
+          <Route path="/projects/:projectId/boards/:boardId" element={<ProjectBoardsPage />} />
+          <Route path="/projects/:projectId/workflows" element={<WorkflowSettingsPage />} />
           <Route path="/projects/:projectId/issues" element={<ProjectIssuesPage />} />
           <Route path="/projects/:projectId/issues/:issueId" element={<IssueDetailPage />} />
           <Route path="/projects/:projectId/settings" element={<ProjectSettingsPage />} />

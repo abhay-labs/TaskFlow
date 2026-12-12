@@ -1,6 +1,7 @@
 """Central SQLAlchemy model registry for Alembic migrations."""
 
 from app.modules.auth.models import PasswordResetToken, User, UserSession  # noqa: F401
+from app.modules.boards.models import Board, BoardColumn, BoardMembership  # noqa: F401
 from app.modules.comments.models import IssueComment  # noqa: F401
 from app.modules.issues.models import (  # noqa: F401
     CustomFieldDefinition,
@@ -25,4 +26,6 @@ from app.modules.projects.models import (  # noqa: F401
     ProjectInvitation,
     ProjectMembership,
 )
+from app.modules.sprints.models import Sprint, SprintIssue  # noqa: F401
 from app.modules.teams.models import Team, TeamMember  # noqa: F401
+from app.modules.workflows.models import Workflow, WorkflowStatus, WorkflowTransition  # noqa: F401

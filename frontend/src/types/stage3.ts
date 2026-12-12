@@ -1,7 +1,7 @@
 import type { ProjectRead } from "@/types/stage2";
 
 export type IssueType = "EPIC" | "STORY" | "TASK" | "BUG" | "SUBTASK";
-export type IssueStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED";
+export type IssueStatus = "OPEN" | "IN_PROGRESS" | "RESOLVED" | "CLOSED" | (string & {});
 export type IssuePriority = "LOWEST" | "LOW" | "MEDIUM" | "HIGH" | "HIGHEST";
 export type IssueLinkType =
   | "BLOCKS"
@@ -94,7 +94,13 @@ export interface IssueSummaryRef {
   issue_key: string;
   issue_type: IssueType;
   status: IssueStatus;
+  status_id?: string | null;
+  status_category?: string;
   priority: IssuePriority;
+  sprint_id?: string | null;
+  story_points?: number | null;
+  rank_order?: number;
+  version?: number;
   summary: string;
 }
 
@@ -116,7 +122,13 @@ export interface IssueRead {
   issue_key: string;
   issue_type: IssueType;
   status: IssueStatus;
+  status_id?: string | null;
+  status_category?: string;
   priority: IssuePriority;
+  sprint_id?: string | null;
+  story_points?: number | null;
+  rank_order?: number;
+  version?: number;
   summary: string;
   description?: string | null;
   reporter_id: string;
@@ -158,7 +170,13 @@ export interface MyAssignedIssueRead {
   issue_key: string;
   issue_type: IssueType;
   status: IssueStatus;
+  status_id?: string | null;
+  status_category?: string;
   priority: IssuePriority;
+  sprint_id?: string | null;
+  story_points?: number | null;
+  rank_order?: number;
+  version?: number;
   summary: string;
   reporter_id: string;
   assignee_id?: string | null;

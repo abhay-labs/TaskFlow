@@ -24,6 +24,7 @@ import { Input } from "@/components/ui/input";
 import { useAuth } from "@/features/auth/AuthContext";
 import { ApiRequestError } from "@/services/api-client";
 import { stage3Api } from "@/services/stage3-api";
+import { stage4Api } from "@/services/stage4-api";
 import { taskflowApi } from "@/services/taskflow-api";
 import type { IssueLinkType, IssuePriority, IssueStatus } from "@/types/stage3";
 
@@ -70,6 +71,18 @@ export function IssueDetailPage() {
     queryKey: ["issue-detail", orgId, issueId],
     queryFn: () => stage3Api.getIssue(orgId!, issueId),
     enabled: Boolean(orgId && issueId),
+  });
+
+  const { data: availableTransitions = [] } = useQuery({
+    queryKey: ["issue-transitions", orgId, issueId],
+    queryFn: async () => {
+      try {
+        return await stage4Api.listAvailableTransitions(orgId!, issueId);
+      } catch {
+        return [];
+      }
+    },
+    enabled: Boolean(orgId && issueId && issue),
   });
 
   useEffect(() => {
@@ -141,6 +154,7 @@ export function IssueDetailPage() {
 
   const refreshIssueAll = () => {
     queryClient.invalidateQueries({ queryKey: ["issue-detail", orgId, issueId] });
+    queryClient.invalidateQueries({ queryKey: ["issue-transitions", orgId, issueId] });
     queryClient.invalidateQueries({ queryKey: ["issue-history", orgId, issueId] });
     queryClient.invalidateQueries({ queryKey: ["issue-links", orgId, issueId] });
     queryClient.invalidateQueries({ queryKey: ["project-issues", orgId, projectId] });
@@ -753,10 +767,28 @@ export function IssueDetailPage() {
                   onChange={(e) => statusMut.mutate(e.target.value as IssueStatus)}
                   className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
                 >
-                  <option value="OPEN">OPEN</option>
-                  <option value="IN_PROGRESS">IN_PROGRESS</option>
-                  <option value="RESOLVED">RESOLVED</option>
-                  <option value="CLOSED">CLOSED</option>
+                  {availableTransitions.length > 0 ? (
+                    <>
+                      <option value={issue.status}>{issue.status} (Current)</option>
+                      {availableTransitions.map((t) => (
+                        <option
+                          key={t.transition_id}
+                          value={t.to_status.status_key}
+                          disabled={!t.allowed}
+                        >
+                          {t.name} → {t.to_status.status_key}
+                          {!t.allowed && t.reason ? ` (${t.reason})` : ""}
+                        </option>
+                      ))}
+                    </>
+                  ) : (
+                    <>
+                      <option value="OPEN">OPEN</option>
+                      <option value="IN_PROGRESS">IN_PROGRESS</option>
+                      <option value="RESOLVED">RESOLVED</option>
+                      <option value="CLOSED">CLOSED</option>
+                    </>
+                  )}
                 </select>
               </div>
 

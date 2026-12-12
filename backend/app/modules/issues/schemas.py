@@ -100,6 +100,8 @@ class IssueCreateRequest(BaseModel):
     label_ids: list[uuid.UUID] = Field(default_factory=list)
     component_ids: list[uuid.UUID] = Field(default_factory=list)
     custom_fields: dict[str, Any] = Field(default_factory=dict)
+    story_points: Optional[float] = Field(default=None, ge=0, le=1000)
+    sprint_id: Optional[uuid.UUID] = None
 
     @model_validator(mode="after")
     def validate_dates(self):
@@ -114,7 +116,8 @@ class IssueUpdateRequest(BaseModel):
     summary: Optional[str] = Field(default=None, min_length=2, max_length=255)
     description: Optional[str] = Field(default=None, max_length=20000)
     issue_type: Optional[IssueTypeLiteral] = None
-    status: Optional[IssueStatusLiteral] = None
+    status: Optional[str] = Field(default=None, min_length=2, max_length=40, pattern=r"^[A-Z][A-Z0-9_]{1,39}$")
+    status_id: Optional[uuid.UUID] = None
     priority: Optional[IssuePriorityLiteral] = None
     assignee_id: Optional[uuid.UUID] = None
     reporter_id: Optional[uuid.UUID] = None
@@ -124,6 +127,9 @@ class IssueUpdateRequest(BaseModel):
     original_estimate_minutes: Optional[int] = Field(default=None, ge=0, le=1000000)
     remaining_estimate_minutes: Optional[int] = Field(default=None, ge=0, le=1000000)
     time_spent_minutes: Optional[int] = Field(default=None, ge=0, le=1000000)
+    story_points: Optional[float] = Field(default=None, ge=0, le=1000)
+    sprint_id: Optional[uuid.UUID] = None
+    expected_version: Optional[int] = Field(default=None, ge=1)
     label_ids: Optional[list[uuid.UUID]] = None
     component_ids: Optional[list[uuid.UUID]] = None
 
@@ -137,7 +143,15 @@ class IssueAssigneeUpdateRequest(BaseModel):
 class IssueStatusUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    status: IssueStatusLiteral
+    status: Optional[str] = Field(default=None, min_length=2, max_length=40, pattern=r"^[A-Z][A-Z0-9_]{1,39}$")
+    status_id: Optional[uuid.UUID] = None
+    expected_version: Optional[int] = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def require_status_target(self):
+        if not self.status and self.status_id is None:
+            raise ValueError("Either status or status_id must be provided")
+        return self
 
 
 class IssueSummaryRef(BaseModel):
@@ -145,7 +159,13 @@ class IssueSummaryRef(BaseModel):
     issue_key: str
     issue_type: str
     status: str
+    status_id: Optional[uuid.UUID] = None
+    status_category: str = "TO_DO"
     priority: str
+    sprint_id: Optional[uuid.UUID] = None
+    story_points: Optional[float] = None
+    rank_order: float = 1000.0
+    version: int = 1
     summary: str
 
 
@@ -158,7 +178,13 @@ class IssueRead(BaseModel):
     issue_key: str
     issue_type: str
     status: str
+    status_id: Optional[uuid.UUID] = None
+    status_category: str = "TO_DO"
     priority: str
+    sprint_id: Optional[uuid.UUID] = None
+    story_points: Optional[float] = None
+    rank_order: float = 1000.0
+    version: int = 1
     summary: str
     description: Optional[str] = None
     reporter_id: uuid.UUID
@@ -200,7 +226,13 @@ class MyAssignedIssueRead(BaseModel):
     issue_key: str
     issue_type: str
     status: str
+    status_id: Optional[uuid.UUID] = None
+    status_category: str = "TO_DO"
     priority: str
+    sprint_id: Optional[uuid.UUID] = None
+    story_points: Optional[float] = None
+    rank_order: float = 1000.0
+    version: int = 1
     summary: str
     reporter_id: uuid.UUID
     assignee_id: Optional[uuid.UUID] = None

@@ -19,6 +19,7 @@ from app.modules.issues.history import record_issue_history
 from app.modules.issues.models import Issue
 from app.modules.organizations.dependencies import OrganizationContext
 from app.modules.projects.dependencies import ProjectContext, load_project_context
+from app.websocket.publisher import publish_realtime_event
 
 
 class CommentService:
@@ -169,6 +170,19 @@ class CommentService:
         ).scalar_one()
         out = self._to_read(loaded)
         await self.db.commit()
+        await publish_realtime_event(
+            event_type="COMMENT_CREATED",
+            organization_id=org_ctx.organization.id,
+            project_id=issue.project_id,
+            visibility=visibility,
+            payload={
+                "issue_id": str(issue.id),
+                "issue_key": issue.issue_key,
+                "comment_id": str(out.id),
+                "visibility": visibility,
+                "author_name": out.author.full_name,
+            },
+        )
         return out
 
     async def update_comment(

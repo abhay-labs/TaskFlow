@@ -28,12 +28,14 @@
 - **`workflows`**: `id`, `organization_id` (FK), `project_id` (nullable FK), `name`, `description`, `is_default`, `created_at`.
 - **`workflow_statuses`**: `id`, `workflow_id` (FK), `name`, `category` (`TODO`, `IN_PROGRESS`, `DONE`), `color`, `position`, `is_initial`.
 - **`workflow_transitions`**: `id`, `workflow_id` (FK), `name`, `from_status_id` (nullable FK = any), `to_status_id` (FK), `allowed_roles` (JSONB list of roles), `requires_assignee` (bool).
-- **`boards`**: `id`, `project_id` (FK), `name`, `board_type` (`SCRUM`, `KANBAN`), `swimlane_mode` (`NONE`, `ASSIGNEE`, `EPIC`, `PRIORITY`), `filter_query` (JSONB), `created_at`.
-- **`board_columns`**: `id`, `board_id` (FK), `name`, `position`, `wip_limit`, `status_ids` (JSONB array or join table `board_column_statuses`).
+- **`boards`**: `id`, `organization_id` (FK), `project_id` (FK), `name`, `description`, `board_type` (`KANBAN`, `SCRUM`), `workflow_id` (nullable FK), `visibility` (`PROJECT`, `INTERNAL_ONLY`, `PRIVATE`), `filter_config_json` (JSON), `is_default`, `is_archived`, `created_by_id`, `created_at`, `updated_at`.
+- **`board_columns`**: `id`, `organization_id` (FK), `board_id` (FK), `name`, `position`, `wip_limit` (soft limit check `> 0`), `status_ids_json` (JSON array), `created_at`, `updated_at`.
+- **`board_memberships`**: `id`, `organization_id` (FK), `board_id` (FK), `user_id` (FK), `role` (`ADMIN`, `EDITOR`, `VIEWER`), `joined_at`, `UNIQUE(board_id, user_id)`.
 
 ### Sprints, Issues, Custom Fields & Metadata
-- **`sprints`**: `id`, `project_id` (FK), `board_id` (nullable FK), `name`, `goal`, `status` (`PLANNED`, `ACTIVE`, `CLOSED`), `start_date`, `end_date`, `started_at`, `completed_at`, `created_at`.
-- **`issues`**: `id`, `organization_id` (FK), `project_id` (FK), `issue_number`, `issue_key`, `issue_type` (`EPIC`, `STORY`, `TASK`, `BUG`, `SUBTASK`), `title`, `description`, `priority`, `status_id` (FK), `sprint_id` (FK), `parent_id` (FK), `epic_id` (FK), `reporter_id` (FK), `assignee_id` (FK), `story_points`, `due_date`, `rank`, `version`, `resolved_at`, `deleted_at`, `created_at`, `updated_at`.
+- **`sprints`**: `id`, `organization_id` (FK), `project_id` (FK), `board_id` (FK), `name`, `goal`, `status` (`PLANNED`, `ACTIVE`, `COMPLETED`, `CANCELLED`), `start_date`, `end_date`, `started_at`, `completed_at`, `cancelled_at`, `created_by_id`, partial unique index `uq_sprints_one_active_per_board ON sprints(board_id) WHERE status = 'ACTIVE'`.
+- **`sprint_issues`**: `id`, `organization_id` (FK), `sprint_id` (FK), `issue_id` (FK), `added_at`, `removed_at`, `outcome_status_key`, `outcome_category`, `story_points_snapshot`, `UNIQUE(sprint_id, issue_id)`.
+- **`issues`**: `id`, `organization_id` (FK), `project_id` (FK), `issue_number`, `issue_key`, `issue_type` (`EPIC`, `STORY`, `TASK`, `BUG`, `SUBTASK`), `summary`, `description`, `priority`, `status` (`VARCHAR(40)`), `status_id` (FK -> `workflow_statuses.id`), `sprint_id` (FK -> `sprints.id`), `parent_id` (FK), `reporter_id` (FK), `assignee_id` (FK), `story_points`, `due_date`, `rank_order`, `version`, `is_archived`, `deleted_at`, `created_at`, `updated_at`.
 - **`components`** & **`issue_components`**: project modules/subsystems.
 - **`labels`** & **`issue_labels`**: project-scoped tags.
 - **`issue_links`**: `source_issue_id`, `target_issue_id`, `link_type` (`BLOCKS`, `IS_BLOCKED_BY`, `RELATES_TO`, `DUPLICATES`).

@@ -69,7 +69,7 @@ async def _handle_project_issue_search(
     *,
     q: Optional[str],
     issue_type: Optional[IssueTypeLiteral],
-    issue_status: Optional[IssueStatusLiteral],
+    issue_status: Optional[str],
     priority: Optional[IssuePriorityLiteral],
     assignee_id: Optional[uuid.UUID],
     reporter_id: Optional[uuid.UUID],
@@ -118,7 +118,7 @@ async def _handle_project_issue_search(
 async def list_project_issues(
     q: Optional[str] = Query(default=None, max_length=200),
     issue_type: Optional[IssueTypeLiteral] = None,
-    issue_status: Optional[IssueStatusLiteral] = Query(default=None, alias="status"),
+    issue_status: Optional[str] = Query(default=None, alias="status", max_length=40),
     priority: Optional[IssuePriorityLiteral] = None,
     assignee_id: Optional[uuid.UUID] = None,
     reporter_id: Optional[uuid.UUID] = None,
@@ -169,7 +169,7 @@ async def list_project_issues(
 async def search_project_issues(
     q: Optional[str] = Query(default=None, max_length=200),
     issue_type: Optional[IssueTypeLiteral] = None,
-    issue_status: Optional[IssueStatusLiteral] = Query(default=None, alias="status"),
+    issue_status: Optional[str] = Query(default=None, alias="status", max_length=40),
     priority: Optional[IssuePriorityLiteral] = None,
     assignee_id: Optional[uuid.UUID] = None,
     reporter_id: Optional[uuid.UUID] = None,

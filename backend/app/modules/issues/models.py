@@ -37,11 +37,13 @@ class Issue(Base, UUIDPrimaryKeyMixin, TimestampMixin):
             name="ck_issues_rem_est_nonneg",
         ),
         CheckConstraint("time_spent_minutes >= 0", name="ck_issues_time_spent_nonneg"),
+        CheckConstraint("story_points IS NULL OR story_points >= 0", name="ck_issues_story_points_nonneg"),
         Index("ix_issues_org_project_status", "organization_id", "project_id", "status", "is_archived"),
         Index("ix_issues_project_assignee", "project_id", "assignee_id"),
         Index("ix_issues_project_parent", "project_id", "parent_id"),
         Index("ix_issues_project_due", "project_id", "due_date"),
         Index("ix_issues_project_updated", "project_id", "updated_at"),
+        Index("ix_issues_project_sprint_rank", "project_id", "sprint_id", "rank_order"),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -59,8 +61,23 @@ class Issue(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     issue_number: Mapped[int] = mapped_column(Integer, nullable=False)
     issue_key: Mapped[str] = mapped_column(String(24), index=True, nullable=False)
     issue_type: Mapped[str] = mapped_column(String(20), nullable=False)
-    status: Mapped[str] = mapped_column(String(20), default="OPEN", nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="OPEN", nullable=False)
+    status_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("workflow_statuses.id", use_alter=True, name="fk_issues_status_id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    sprint_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("sprints.id", use_alter=True, name="fk_issues_sprint_id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
     priority: Mapped[str] = mapped_column(String(20), default="MEDIUM", nullable=False)
+    story_points: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    rank_order: Mapped[float] = mapped_column(Float, default=1000.0, nullable=False)
+    version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     summary: Mapped[str] = mapped_column(String(255), nullable=False)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -105,6 +122,7 @@ class Issue(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
 
     project = relationship("Project")
+    workflow_status = relationship("WorkflowStatus", foreign_keys=[status_id])
     reporter = relationship("User", foreign_keys=[reporter_id])
     assignee = relationship("User", foreign_keys=[assignee_id])
     created_by = relationship("User", foreign_keys=[created_by_id])

@@ -20,6 +20,10 @@
    - Labels & Components: `GET/POST/PATCH/DELETE /organizations/{org_id}/projects/{project_id}/labels` & `/components`.
    - Custom Fields: `GET/POST/PATCH/DELETE /organizations/{org_id}/projects/{project_id}/custom-fields` and `GET/PUT /organizations/{org_id}/issues/{issue_id}/custom-fields`.
    - Issues, Links, Comments, History & Search: `GET /users/me/issues`, `POST/GET /organizations/{org_id}/projects/{project_id}/issues`, `GET /organizations/{org_id}/projects/{project_id}/search`, `GET/PATCH /organizations/{org_id}/issues/{issue_id}`, `GET /organizations/{org_id}/issues/key/{issue_key}`, `POST .../{archive,restore}`, `PATCH .../{assignee,status}`, `GET/POST/DELETE .../links`, `GET/POST .../comments`, `PATCH/DELETE /organizations/{org_id}/comments/{comment_id}`, `GET .../history`. *(See `STAGE3_API_DOCUMENTATION.md`.)*
-   - Stage 4+ Planned: custom workflows, boards, swimlanes, quick filters, sprints, reports, MinIO attachment uploads, and automation rules.
-4. **WebSocket Endpoints:**
-   - `WSS /api/v1/ws/subscribe?org_id=...&channel=...&token=...` (Live in Stage 2; validates JWT + JTI/SID revocation + tenant membership + strict Guest exclusion on `directory`, `audit`, and unassigned `project:<uuid>` channels)
+   - Stage 5+ Planned: MinIO binary attachment uploads, notification center, `@mentions`, burndown/velocity charts, and automation rules.
+4. **Workflows, Boards, Scrum Sprints & Real-Time Sync (Live in Stage 4 — see `STAGE4_API_DOCUMENTATION.md`):**
+   - Workflows: `GET/POST /organizations/{org_id}/projects/{project_id}/workflows`, `GET/PATCH/archive .../workflows/{workflow_id}`, `statuses` CRUD, `transitions` CRUD, `GET /organizations/{org_id}/issues/{issue_id}/transitions`.
+   - Boards & Ordering: `GET/POST /organizations/{org_id}/projects/{project_id}/boards`, `GET/PATCH/archive/restore /organizations/{org_id}/boards/{board_id}`, `GET .../boards/{board_id}/view`, `POST .../move-issue`, `POST .../backlog/reorder`, `columns` CRUD/reorder, `PRIVATE` board `members`.
+   - Scrum Sprints & Backlog: `GET /organizations/{org_id}/boards/{board_id}/backlog`, `POST .../sprints`, `POST .../sprints/allocate`, `PATCH/start/complete/cancel/statistics /organizations/{org_id}/sprints/{sprint_id}`.
+5. **WebSocket Endpoints:**
+   - `WSS /api/v1/ws/subscribe?org_id=...&channel=...&token=...` (Updated in Stage 4 with `board:<uuid>` visibility/membership ACLs, Redis Pub/Sub `taskflow:ws:events`, ping/pong heartbeat, and server-side `GUEST` filtering of `INTERNAL` visibility events)

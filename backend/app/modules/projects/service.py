@@ -23,6 +23,7 @@ from app.modules.organizations.models import (
 )
 from app.modules.projects.dependencies import ProjectContext, get_effective_project_permissions
 from app.modules.projects.models import Component, Label, Project, ProjectInvitation, ProjectMembership
+from app.modules.workflows.service import WorkflowService
 from app.modules.projects.schemas import (
     AssignedProjectRead,
     ComponentCreateRequest,
@@ -121,6 +122,8 @@ class ProjectFoundationService:
         )
         self.db.add(project)
         await self.db.flush()
+
+        await WorkflowService(self.db).ensure_project_default_workflow(project, ctx.user.id)
 
         self.db.add(
             ProjectMembership(

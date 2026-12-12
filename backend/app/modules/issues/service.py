@@ -42,6 +42,9 @@ from app.modules.organizations.dependencies import OrganizationContext
 from app.modules.organizations.models import OrganizationMembership
 from app.modules.projects.dependencies import ProjectContext, load_project_context
 from app.modules.projects.models import Component, Label, Project, ProjectMembership
+from app.modules.sprints.models import Sprint
+from app.modules.workflows.service import WorkflowService
+from app.websocket.publisher import publish_realtime_event
 
 PRIORITY_ORDER_CASE = case(
     (Issue.priority == "HIGHEST", 5),
@@ -72,6 +75,7 @@ class IssueService:
             .execution_options(populate_existing=True)
             .options(
                 selectinload(Issue.project),
+                selectinload(Issue.workflow_status),
                 selectinload(Issue.reporter),
                 selectinload(Issue.assignee),
                 selectinload(Issue.parent),
@@ -167,6 +171,14 @@ class IssueService:
             )
         ]
 
+        status_cat = "TO_DO"
+        if issue.workflow_status is not None:
+            status_cat = issue.workflow_status.category
+        elif issue.status == "IN_PROGRESS":
+            status_cat = "IN_PROGRESS"
+        elif issue.status in {"RESOLVED", "CLOSED", "DONE"}:
+            status_cat = "DONE"
+
         return IssueRead(
             id=issue.id,
             organization_id=issue.organization_id,
@@ -176,7 +188,13 @@ class IssueService:
             issue_key=issue.issue_key,
             issue_type=issue.issue_type,
             status=issue.status,
+            status_id=issue.status_id,
+            status_category=status_cat,
             priority=issue.priority,
+            sprint_id=issue.sprint_id,
+            story_points=issue.story_points,
+            rank_order=issue.rank_order,
+            version=issue.version,
             summary=issue.summary,
             description=issue.description,
             reporter_id=issue.reporter_id,
@@ -479,6 +497,27 @@ class IssueService:
             parent_id=payload.parent_id,
         )
 
+        wf = await WorkflowService(self.db).ensure_project_default_workflow(
+            pctx.project, pctx.org_ctx.user.id
+        )
+        init_status = next(
+            (s for s in wf.statuses if s.is_initial),
+            sorted(wf.statuses, key=lambda x: x.position)[0],
+        )
+
+        if payload.sprint_id is not None:
+            sprint = (
+                await self.db.execute(
+                    select(Sprint).where(
+                        Sprint.id == payload.sprint_id,
+                        Sprint.project_id == pctx.project.id,
+                        Sprint.organization_id == pctx.org_ctx.organization.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if sprint is None or sprint.status in {"COMPLETED", "CANCELLED"}:
+                raise AppError("Target sprint is invalid or closed", code="invalid_sprint")
+
         issue_number, issue_key = await self._allocate_issue_key(
             pctx.project.id, pctx.org_ctx.organization.id
         )
@@ -488,7 +527,12 @@ class IssueService:
             issue_number=issue_number,
             issue_key=issue_key,
             issue_type=payload.issue_type,
-            status="OPEN",
+            status=init_status.status_key,
+            status_id=init_status.id,
+            sprint_id=payload.sprint_id,
+            story_points=payload.story_points,
+            rank_order=float(issue_number * 1000.0),
+            version=1,
             priority=payload.priority,
             summary=payload.summary.strip(),
             description=payload.description.strip() if payload.description else None,
@@ -542,6 +586,18 @@ class IssueService:
             project_defs=project_defs,
         )
         await self.db.commit()
+        await publish_realtime_event(
+            event_type="ISSUE_CREATED",
+            organization_id=out.organization_id,
+            project_id=out.project_id,
+            visibility="EXTERNAL",
+            payload={
+                "issue_id": str(out.id),
+                "issue_key": out.issue_key,
+                "status": out.status,
+                "summary": out.summary,
+            },
+        )
         return out
 
     async def get_issue_by_id(
@@ -651,6 +707,12 @@ class IssueService:
                     new_value=str(new_v) if new_v is not None else None,
                 )
 
+        if payload.expected_version is not None and issue.version != payload.expected_version:
+            raise ConflictError(
+                "Issue was modified concurrently; refresh and retry",
+                code="issue_version_conflict",
+            )
+
         if payload.summary is not None:
             clean_sum = payload.summary.strip()
             await _log("ISSUE_UPDATED", "summary", issue.summary, clean_sum)
@@ -663,9 +725,37 @@ class IssueService:
         if payload.issue_type is not None:
             await _log("ISSUE_UPDATED", "issue_type", issue.issue_type, payload.issue_type)
             issue.issue_type = payload.issue_type
-        if payload.status is not None:
-            await _log("STATUS_CHANGED", "status", issue.status, payload.status)
-            issue.status = payload.status
+        if payload.status is not None or payload.status_id is not None:
+            _from_st, to_st = await WorkflowService(self.db).validate_and_resolve_transition(
+                project=pctx.project,
+                issue=issue,
+                effective_role=pctx.effective_role,
+                actor_id=actor_id,
+                target_status_key=payload.status,
+                target_status_id=payload.status_id,
+            )
+            if issue.status_id != to_st.id or issue.status != to_st.status_key:
+                await _log("STATUS_CHANGED", "status", issue.status, to_st.status_key)
+                issue.status = to_st.status_key
+                issue.status_id = to_st.id
+        if "story_points" in payload.model_fields_set:
+            await _log("ESTIMATE_CHANGED", "story_points", issue.story_points, payload.story_points)
+            issue.story_points = payload.story_points
+        if "sprint_id" in payload.model_fields_set:
+            if payload.sprint_id is not None:
+                sprint = (
+                    await self.db.execute(
+                        select(Sprint).where(
+                            Sprint.id == payload.sprint_id,
+                            Sprint.project_id == pctx.project.id,
+                            Sprint.organization_id == pctx.org_ctx.organization.id,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if sprint is None or sprint.status in {"COMPLETED", "CANCELLED"}:
+                    raise AppError("Target sprint is invalid or closed", code="invalid_sprint")
+            await _log("SPRINT_CHANGED", "sprint_id", issue.sprint_id, payload.sprint_id)
+            issue.sprint_id = payload.sprint_id
         if payload.priority is not None:
             await _log("PRIORITY_CHANGED", "priority", issue.priority, payload.priority)
             issue.priority = payload.priority
@@ -713,6 +803,7 @@ class IssueService:
             if old_comps != new_comps:
                 await _log("COMPONENTS_CHANGED", "components", ", ".join(old_comps), ", ".join(new_comps))
 
+        issue.version += 1
         issue.updated_by_id = actor_id
         await self.db.flush()
         refreshed = await self._load_issue_full(issue.id, issue.organization_id)
@@ -723,6 +814,19 @@ class IssueService:
             project_defs=project_defs,
         )
         await self.db.commit()
+        await publish_realtime_event(
+            event_type="ISSUE_UPDATED",
+            organization_id=out.organization_id,
+            project_id=out.project_id,
+            visibility="EXTERNAL",
+            payload={
+                "issue_id": str(out.id),
+                "issue_key": out.issue_key,
+                "status": out.status,
+                "assignee_id": str(out.assignee_id) if out.assignee_id else None,
+                "version": out.version,
+            },
+        )
         return out
 
     async def change_assignee(
@@ -763,6 +867,17 @@ class IssueService:
                 project_defs=await self._get_project_defs(issue.project_id),
             )
             await self.db.commit()
+            await publish_realtime_event(
+                event_type="ISSUE_ASSIGNED",
+                organization_id=out.organization_id,
+                project_id=out.project_id,
+                visibility="EXTERNAL",
+                payload={
+                    "issue_id": str(out.id),
+                    "issue_key": out.issue_key,
+                    "assignee_id": str(out.assignee_id) if out.assignee_id else None,
+                },
+            )
             return out
         return self._serialize_issue(
             issue,
@@ -782,7 +897,20 @@ class IssueService:
         pctx = await load_project_context(org_ctx, issue.project_id, self.db, ProjectPermission.MOVE_ISSUE)
         if pctx.project.is_archived or issue.is_archived:
             raise AppError("Archived project or issue status cannot change", code="record_archived")
-        if issue.status != payload.status:
+        if payload.expected_version is not None and issue.version != payload.expected_version:
+            raise ConflictError(
+                "Issue was modified concurrently; refresh and retry",
+                code="issue_version_conflict",
+            )
+        _from_st, to_st = await WorkflowService(self.db).validate_and_resolve_transition(
+            project=pctx.project,
+            issue=issue,
+            effective_role=pctx.effective_role,
+            actor_id=org_ctx.user.id,
+            target_status_key=payload.status,
+            target_status_id=payload.status_id,
+        )
+        if issue.status != to_st.status_key or issue.status_id != to_st.id:
             await record_issue_history(
                 self.db,
                 organization_id=issue.organization_id,
@@ -792,9 +920,11 @@ class IssueService:
                 event_type="STATUS_CHANGED",
                 field_name="status",
                 old_value=issue.status,
-                new_value=payload.status,
+                new_value=to_st.status_key,
             )
-            issue.status = payload.status
+            issue.status = to_st.status_key
+            issue.status_id = to_st.id
+            issue.version += 1
             issue.updated_by_id = org_ctx.user.id
             await self.db.flush()
             refreshed = await self._load_issue_full(issue.id, issue.organization_id)
@@ -804,6 +934,18 @@ class IssueService:
                 project_defs=await self._get_project_defs(issue.project_id),
             )
             await self.db.commit()
+            await publish_realtime_event(
+                event_type="ISSUE_STATUS_CHANGED",
+                organization_id=out.organization_id,
+                project_id=out.project_id,
+                visibility="EXTERNAL",
+                payload={
+                    "issue_id": str(out.id),
+                    "issue_key": out.issue_key,
+                    "status": out.status,
+                    "version": out.version,
+                },
+            )
             return out
         return self._serialize_issue(
             issue,
@@ -1313,6 +1455,7 @@ class IssueService:
             select(Issue)
             .options(
                 selectinload(Issue.project),
+                selectinload(Issue.workflow_status),
                 selectinload(Issue.reporter),
                 selectinload(Issue.assignee),
                 selectinload(Issue.parent),

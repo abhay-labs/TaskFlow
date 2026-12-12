@@ -4,6 +4,8 @@ import {
   CheckCircle2,
   Clock,
   FolderKanban,
+  GitMerge,
+  Kanban,
   ListTodo,
   Settings,
   Users,
@@ -97,6 +99,18 @@ export function ProjectDetailPage() {
         </div>
 
         <div className="flex flex-wrap gap-2">
+          <Link to={`/projects/${project.id}/boards?org=${encodeURIComponent(orgId)}`}>
+            <Button size="sm" variant="outline">
+              <Kanban className="h-4 w-4" />
+              Agile Boards
+            </Button>
+          </Link>
+          <Link to={`/projects/${project.id}/workflows?org=${encodeURIComponent(orgId)}`}>
+            <Button size="sm" variant="outline">
+              <GitMerge className="h-4 w-4" />
+              Workflows
+            </Button>
+          </Link>
           <Link to={`/projects/${project.id}/issues?org=${encodeURIComponent(orgId)}`}>
             <Button size="sm">
               <ListTodo className="h-4 w-4" />

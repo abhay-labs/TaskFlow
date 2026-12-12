@@ -18,7 +18,7 @@
 ## 4. Transport, Rate Limiting & WebSocket Auth
 - Redis-backed sliding/fixed-window rate limits on `/auth/login`, `/auth/register`, `/auth/forgot-password`, and attachment uploads.
 - Strict CORS origin allowlist and HTTP security headers (`X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`).
-- WebSocket handshakes validate JWT + JTI blocklist + project membership before `accept()`; unauthorized connections terminate with `1008 Policy Violation`.
+- WebSocket handshakes validate JWT + JTI/SID Redis blocklists + `UserSession.revoked_at` + project & board visibility membership before `accept()`; unauthorized connections terminate with `4401`/`4403`, and `INTERNAL` visibility frames are filtered out per-connection from `GUEST` sockets.
 
 ## 5. Immutable Audit & History Logging
 - Security-sensitive operations append immutable `audit_events` records with `actor_id`, `ip_address`, `resource_id`, and `metadata_json`, and Stage 3 issue lifecycle events append immutable `issue_history` rows in the same DB transaction.

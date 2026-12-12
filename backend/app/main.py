@@ -14,13 +14,17 @@ from app.database.redis import close_redis, get_redis, init_redis
 from app.database.session import get_db
 from app.integrations.storage import get_storage_backend
 from app.modules.auth.router import router as auth_router
+from app.modules.boards.router import router as boards_router
 from app.modules.comments.router import router as comments_router
 from app.modules.issues.router import router as issues_router
 from app.modules.notifications.router import router as audit_router
 from app.modules.organizations.router import router as orgs_router
 from app.modules.projects.router import router as projects_router
+from app.modules.sprints.router import router as sprints_router
 from app.modules.teams.router import router as teams_router
 from app.modules.users.router import router as users_router
+from app.modules.workflows.router import router as workflows_router
+from app.websocket.manager import ws_manager
 from app.websocket.router import router as ws_router
 
 settings = get_settings()
@@ -33,9 +37,11 @@ async def lifespan(_app: FastAPI):
     try:
         redis = await init_redis()
         await redis.ping()
+        await ws_manager.ensure_pubsub_listener()
     except Exception as exc:
         logger.warning("Redis unavailable at startup: %s", exc)
     yield
+    await ws_manager.stop_pubsub_listener()
     await close_redis()
 
 
@@ -138,6 +144,9 @@ def create_app() -> FastAPI:
     app.include_router(orgs_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(teams_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(projects_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(workflows_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(boards_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(sprints_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(issues_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(comments_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(audit_router, prefix=cfg.API_V1_PREFIX)
