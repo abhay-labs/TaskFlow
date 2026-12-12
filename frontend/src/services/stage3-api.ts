@@ -323,15 +323,20 @@ export const stage3Api = {
       method: "DELETE",
     });
   },
-  listComments(orgId: string, issueId: string, page = 1) {
+  listComments(orgId: string, issueId: string, page = 1, pageSize = 25) {
     return apiRequest<PaginatedCommentsRead>(
-      `/organizations/${orgId}/issues/${issueId}/comments?page=${page}&page_size=25`,
+      `/organizations/${orgId}/issues/${issueId}/comments?page=${page}&page_size=${pageSize}`,
     );
   },
   createComment(
     orgId: string,
     issueId: string,
-    payload: { content: string; visibility: "INTERNAL" | "EXTERNAL" },
+    payload: {
+      content: string;
+      visibility: "INTERNAL" | "EXTERNAL";
+      parent_comment_id?: string;
+      mention_user_ids?: string[];
+    },
   ) {
     return apiRequest<CommentRead>(`/organizations/${orgId}/issues/${issueId}/comments`, {
       method: "POST",
@@ -341,7 +346,7 @@ export const stage3Api = {
   updateComment(
     orgId: string,
     commentId: string,
-    payload: { content?: string; visibility?: "INTERNAL" | "EXTERNAL" },
+    payload: { content?: string; visibility?: "INTERNAL" | "EXTERNAL"; mention_user_ids?: string[] },
   ) {
     return apiRequest<CommentRead>(`/organizations/${orgId}/comments/${commentId}`, {
       method: "PATCH",

@@ -3,7 +3,7 @@
 from app.modules.attachments.models import Attachment  # noqa: F401
 from app.modules.auth.models import PasswordResetToken, User, UserSession  # noqa: F401
 from app.modules.boards.models import Board, BoardColumn, BoardMembership  # noqa: F401
-from app.modules.comments.models import IssueComment  # noqa: F401
+from app.modules.comments.models import CommentMention, IssueComment  # noqa: F401
 from app.modules.issues.models import (  # noqa: F401
     CustomFieldDefinition,
     Issue,

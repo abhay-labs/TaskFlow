@@ -10,8 +10,11 @@
 | Move / transition basic status | `project:move_issue` | Yes | Yes | Yes | **No** | **No** |
 | Assign issues | `project:assign_issue` | Yes | Yes | Yes | **No** | **No** |
 | Archive / restore issues | `project:archive_issue` | Yes | **Limited** (Cannot archive `EPIC` with active children) | **No** | **No** | **No** |
-| Add comments | `project:add_comment` | Yes (`INTERNAL`/`EXTERNAL`) | Yes (`INTERNAL`/`EXTERNAL`) | Yes (`INTERNAL`/`EXTERNAL`) | **No** | **`EXTERNAL` only** (`403` on `INTERNAL`) |
+| Add comments & replies | `project:add_comment` | Yes (`INTERNAL`/`EXTERNAL`) | Yes (`INTERNAL`/`EXTERNAL`) | Yes (`INTERNAL`/`EXTERNAL`) | **No** (`403`) | **`EXTERNAL` only** (`403` on `INTERNAL` roots/replies) |
+| Query `@mention` autocomplete | `project:add_comment` | Yes (email visible) | Yes (email visible) | Yes (email visible) | **No** (`403`) | **`EXTERNAL` scope only** (emails redacted; no `INTERNAL` queries) |
 | Moderate comments | `project:moderate_comments` | Yes | Yes | Own comments only | **No** | Own external comments only |
+| Upload attachments | `project:upload_attachment` | Yes | Yes | Yes | **No** (`403`) | Assigned active project only |
+| Delete attachments | `project:delete_attachment` | Yes | Yes | Own uploads only | **No** (`403`) | **No** (`403`) |
 | Manage labels | `project:manage_labels` | Yes | Yes | **No** | **No** | **No** |
 | Manage components | `project:manage_components` | Yes | Yes | **No** | **No** | **No** |
 | Manage custom fields | `project:manage_custom_fields` | Yes | Yes | **No** | **No** | **No** |

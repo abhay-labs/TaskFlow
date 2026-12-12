@@ -2,16 +2,41 @@ import uuid
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.session import get_db
+from app.modules.comments.mentions import search_mention_candidates
 from app.modules.comments.schemas import (
     CommentCreateRequest,
     CommentRead,
     CommentUpdateRequest,
+    CommentVisibilityLiteral,
+    MentionCandidateRead,
     PaginatedCommentsRead,
 )
 from app.modules.comments.service import CommentService
 from app.modules.organizations.dependencies import OrganizationContext, require_org_access
 
-router = APIRouter(tags=["Issue Comments"])
+router = APIRouter(tags=["Issue Comments & Mentions"])
+
+
+@router.get(
+    "/organizations/{org_id}/projects/{project_id}/mentions/candidates",
+    response_model=list[MentionCandidateRead],
+)
+async def list_mention_candidates(
+    project_id: uuid.UUID,
+    q: str = Query(..., min_length=1, max_length=64),
+    visibility: CommentVisibilityLiteral = Query(default="EXTERNAL"),
+    limit: int = Query(default=10, ge=1, le=20),
+    org_ctx: OrganizationContext = Depends(require_org_access()),
+    db: AsyncSession = Depends(get_db),
+) -> list[MentionCandidateRead]:
+    return await search_mention_candidates(
+        db,
+        org_ctx,
+        project_id,
+        query=q,
+        visibility=visibility,
+        limit=limit,
+    )
 
 
 @router.get(
@@ -27,6 +52,19 @@ async def list_issue_comments(
 ) -> PaginatedCommentsRead:
     service = CommentService(db)
     return await service.list_comments(org_ctx, issue_id, page=page, page_size=page_size)
+
+
+@router.get(
+    "/organizations/{org_id}/comments/{comment_id}",
+    response_model=CommentRead,
+)
+async def get_issue_comment(
+    comment_id: uuid.UUID,
+    org_ctx: OrganizationContext = Depends(require_org_access()),
+    db: AsyncSession = Depends(get_db),
+) -> CommentRead:
+    service = CommentService(db)
+    return await service.get_comment(org_ctx, comment_id)
 
 
 @router.post(

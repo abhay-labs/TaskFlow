@@ -22,7 +22,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/features/auth/AuthContext";
+import { CommentThreadSection } from "@/features/issues/CommentThreadSection";
 import { IssueAttachmentsPanel } from "@/features/issues/IssueAttachmentsPanel";
+import { useProjectWebSocket } from "@/hooks/useProjectWebSocket";
 import { ApiRequestError } from "@/services/api-client";
 import { stage3Api } from "@/services/stage3-api";
 import { stage4Api } from "@/services/stage4-api";
@@ -56,11 +58,8 @@ export function IssueDetailPage() {
   const [linkTargetId, setLinkTargetId] = useState("");
   const [linkType, setLinkType] = useState<IssueLinkType>("RELATES_TO");
 
-  // Comment form
-  const [commentText, setCommentText] = useState("");
-  const [commentVisibility, setCommentVisibility] = useState<"INTERNAL" | "EXTERNAL">("EXTERNAL");
-  const [editingCommentId, setEditingCommentId] = useState<string | null>(null);
-  const [editingCommentText, setEditingCommentText] = useState("");
+  // Comment thread pagination
+  const [commentPage, setCommentPage] = useState(1);
 
   const { data: project } = useQuery({
     queryKey: ["project-detail", orgId, projectId],
@@ -115,10 +114,6 @@ export function IssueDetailPage() {
   const canUploadAttachment = perms.has("project:upload_attachment") && !isArchived;
   const canAccessAttachments = perms.has("project:access_private_attachments");
 
-  useEffect(() => {
-    setCommentVisibility(isGuest ? "EXTERNAL" : "INTERNAL");
-  }, [isGuest]);
-
   const { data: members = [] } = useQuery({
     queryKey: ["project-members", orgId, projectId],
     queryFn: () => taskflowApi.listProjectMembers(orgId!, projectId),
@@ -143,10 +138,34 @@ export function IssueDetailPage() {
     enabled: Boolean(orgId && issueId && issue),
   });
 
-  const { data: commentsPage } = useQuery({
-    queryKey: ["issue-comments", orgId, issueId],
-    queryFn: () => stage3Api.listComments(orgId!, issueId),
+  const { data: commentsPage, isLoading: isLoadingComments } = useQuery({
+    queryKey: ["issue-comments", orgId, issueId, commentPage],
+    queryFn: () => stage3Api.listComments(orgId!, issueId, commentPage),
     enabled: Boolean(orgId && issueId && issue),
+  });
+
+  useProjectWebSocket({
+    orgId,
+    channel: projectId ? `project:${projectId}` : null,
+    enabled: Boolean(orgId && projectId && issue),
+    onEvent: (evt) => {
+      const payloadIssueId = evt.payload?.issue_id;
+      if (payloadIssueId && payloadIssueId !== issueId) {
+        return;
+      }
+      if (
+        [
+          "COMMENT_CREATED",
+          "COMMENT_REPLIED",
+          "COMMENT_UPDATED",
+          "COMMENT_DELETED",
+          "COMMENT_MENTIONED",
+        ].includes(evt.event_type)
+      ) {
+        queryClient.invalidateQueries({ queryKey: ["issue-comments", orgId, issueId] });
+        queryClient.invalidateQueries({ queryKey: ["issue-history", orgId, issueId] });
+      }
+    },
   });
 
   const { data: historyPage } = useQuery({
@@ -257,13 +276,13 @@ export function IssueDetailPage() {
   });
 
   const addCommentMut = useMutation({
-    mutationFn: () =>
-      stage3Api.createComment(orgId!, issueId, {
-        content: commentText.trim(),
-        visibility: isGuest ? "EXTERNAL" : commentVisibility,
-      }),
+    mutationFn: (payload: {
+      content: string;
+      visibility: "INTERNAL" | "EXTERNAL";
+      parent_comment_id?: string;
+      mention_user_ids?: string[];
+    }) => stage3Api.createComment(orgId!, issueId, payload),
     onSuccess: () => {
-      setCommentText("");
       notifyOk("Comment posted.");
       queryClient.invalidateQueries({ queryKey: ["issue-comments", orgId, issueId] });
       queryClient.invalidateQueries({ queryKey: ["issue-history", orgId, issueId] });
@@ -272,11 +291,20 @@ export function IssueDetailPage() {
   });
 
   const editCommentMut = useMutation({
-    mutationFn: ({ id, content }: { id: string; content: string }) =>
-      stage3Api.updateComment(orgId!, id, { content }),
+    mutationFn: ({
+      id,
+      content,
+      mention_user_ids,
+    }: {
+      id: string;
+      content: string;
+      mention_user_ids?: string[];
+    }) =>
+      stage3Api.updateComment(orgId!, id, {
+        content,
+        ...(mention_user_ids !== undefined ? { mention_user_ids } : {}),
+      }),
     onSuccess: () => {
-      setEditingCommentId(null);
-      setEditingCommentText("");
       notifyOk("Comment updated.");
       queryClient.invalidateQueries({ queryKey: ["issue-comments", orgId, issueId] });
       queryClient.invalidateQueries({ queryKey: ["issue-history", orgId, issueId] });
@@ -588,7 +616,7 @@ export function IssueDetailPage() {
                 onClick={() => setActivityTab("comments")}
               >
                 <MessageSquare className="h-3.5 w-3.5" />
-                Comments ({commentsPage?.total ?? 0})
+                Comments ({commentsPage?.total_comments ?? commentsPage?.total ?? 0})
               </Button>
               <Button
                 type="button"
@@ -602,136 +630,25 @@ export function IssueDetailPage() {
             </CardHeader>
             <CardContent className="pt-4">
               {activityTab === "comments" ? (
-                <div className="space-y-4">
-                  {canComment && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        if (commentText.trim()) addCommentMut.mutate();
-                      }}
-                      className="space-y-2 rounded-lg border bg-slate-50 p-3"
-                    >
-                      <textarea
-                        rows={3}
-                        required
-                        placeholder={
-                          isGuest
-                            ? "Write an external comment visible to the team..."
-                            : "Write a comment..."
-                        }
-                        value={commentText}
-                        onChange={(e) => setCommentText(e.target.value)}
-                        className="w-full rounded-md border border-input bg-white px-3 py-2 text-sm"
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs">
-                          <span>Visibility:</span>
-                          {canViewInternalComments ? (
-                            <select
-                              aria-label="Comment visibility"
-                              value={commentVisibility}
-                              onChange={(e) =>
-                                setCommentVisibility(e.target.value as "INTERNAL" | "EXTERNAL")
-                              }
-                              className="h-8 rounded border border-input bg-white px-2 text-xs"
-                            >
-                              <option value="INTERNAL">INTERNAL (Team Only)</option>
-                              <option value="EXTERNAL">EXTERNAL (Visible to Guests)</option>
-                            </select>
-                          ) : (
-                            <Badge variant="outline">EXTERNAL Only</Badge>
-                          )}
-                        </div>
-                        <Button type="submit" size="sm" disabled={addCommentMut.isPending}>
-                          {addCommentMut.isPending ? "Posting..." : "Post Comment"}
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-
-                  {!commentsPage || commentsPage.items.length === 0 ? (
-                    <p className="text-center text-sm text-muted-foreground py-4">No comments yet.</p>
-                  ) : (
-                    <div className="space-y-3">
-                      {commentsPage.items.map((c) => {
-                        const canModify =
-                          !isArchived && (c.author_id === user?.id || canModerateComments);
-                        return (
-                          <div key={c.id} className="rounded-lg border p-3 text-sm">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-slate-900">
-                                  {c.author.full_name}
-                                </span>
-                                <Badge variant={c.visibility === "INTERNAL" ? "secondary" : "outline"}>
-                                  {c.visibility}
-                                </Badge>
-                                {c.is_edited && (
-                                  <span className="text-[11px] text-muted-foreground">(edited)</span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                                <span>{new Date(c.created_at).toLocaleString()}</span>
-                                {canModify && (
-                                  <>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingCommentId(c.id);
-                                        setEditingCommentText(c.content);
-                                      }}
-                                      className="text-primary hover:underline"
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => deleteCommentMut.mutate(c.id)}
-                                      className="text-rose-600 hover:underline"
-                                    >
-                                      Delete
-                                    </button>
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                            {editingCommentId === c.id ? (
-                              <div className="mt-2 space-y-2">
-                                <textarea
-                                  rows={2}
-                                  value={editingCommentText}
-                                  onChange={(e) => setEditingCommentText(e.target.value)}
-                                  className="w-full rounded border px-2 py-1 text-sm"
-                                />
-                                <div className="flex gap-2">
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    onClick={() =>
-                                      editCommentMut.mutate({ id: c.id, content: editingCommentText })
-                                    }
-                                  >
-                                    Save
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setEditingCommentId(null)}
-                                  >
-                                    Cancel
-                                  </Button>
-                                </div>
-                              </div>
-                            ) : (
-                              <p className="mt-2 whitespace-pre-wrap text-slate-700">{c.content}</p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
+                <CommentThreadSection
+                  orgId={orgId}
+                  projectId={projectId}
+                  commentsPage={commentsPage}
+                  isLoadingComments={isLoadingComments}
+                  currentUserId={user?.id}
+                  canComment={canComment}
+                  canViewInternalComments={canViewInternalComments}
+                  canModerateComments={canModerateComments}
+                  isArchived={isArchived}
+                  isGuest={isGuest}
+                  commentPage={commentPage}
+                  onCommentPageChange={setCommentPage}
+                  onCreateComment={(payload) => addCommentMut.mutateAsync(payload)}
+                  onUpdateComment={(payload) => editCommentMut.mutateAsync(payload)}
+                  onDeleteComment={(id) => deleteCommentMut.mutate(id)}
+                  isCreating={addCommentMut.isPending}
+                  isUpdating={editCommentMut.isPending}
+                />
               ) : (
                 <div className="space-y-2">
                   {!historyPage || historyPage.items.length === 0 ? (

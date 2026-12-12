@@ -15,6 +15,7 @@ Live board, workflow, sprint, issue, and comment updates flow through authentica
 ## Cross-Process Redis Fan-Out & Guest Event Filtering
 - Services invoke `publish_realtime_event(...)` **only after** PostgreSQL transaction commit.
 - Minimal event envelopes (`event_id`, `event_type`, `organization_id`, `project_id`, `board_id`, `visibility`, `occurred_at`, `payload`) are published to Redis channel `taskflow:ws:events`.
+- Stage 5B comment lifecycle event types published on `project:<project_id>`: `COMMENT_CREATED`, `COMMENT_REPLIED`, `COMMENT_UPDATED`, `COMMENT_DELETED`, and `COMMENT_MENTIONED` (payloads carry UUIDs and author display names only; zero user email addresses and zero deleted text).
 - Each FastAPI worker runs `ws_manager.ensure_pubsub_listener()` in its lifespan and broadcasts matching room messages to `org:{org_id}:project:{project_id}` and `org:{org_id}:board:{board_id}`.
 - Before writing any WebSocket frame, `ConnectionManager.broadcast_room` checks subscriber role: events with `visibility == "INTERNAL"` (including internal comments and internal-only/private board events) are **dropped server-side for all `GUEST` connections**.
 

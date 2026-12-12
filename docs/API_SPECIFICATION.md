@@ -33,3 +33,10 @@
    - `GET /organizations/{org_id}/attachments/{attachment_id}/presigned-url` (short-lived S3/MinIO presigned URL issued post-authorization)
    - `GET /organizations/{org_id}/attachments/{attachment_id}/download?mode=stream|presigned` (authorized stream with `nosniff` + `Content-Disposition: attachment`, or presigned JSON)
    - `DELETE /organizations/{org_id}/attachments/{attachment_id}` (role/ownership check, soft-delete + history/audit event + async Celery `file_cleanup` purge)
+7. **Threaded Comments & Project-Scoped `@Mentions` (Live in Stage 5B — see `STAGE5B_IMPLEMENTATION.md`):**
+   - `GET /organizations/{org_id}/projects/{project_id}/mentions/candidates?q=...&visibility=EXTERNAL|INTERNAL&limit=10` (requires `ADD_COMMENT`, Redis rate-limited, excludes suspended/non-project/cross-org/visibility-ineligible accounts, handles duplicate names & redacts private emails from `GUEST` callers)
+   - `GET /organizations/{org_id}/issues/{issue_id}/comments?page=1&page_size=25` (paginated root threads with nested chronological `replies` up to depth `4`, `[Comment deleted]` tombstones, validated `mentions`, and strict `GUEST` exclusion of `INTERNAL` threads/tombstones)
+   - `GET /organizations/{org_id}/comments/{comment_id}` (single comment/tombstone fetch obeying `INTERNAL` guest boundary and scrubbing deleted content)
+   - `POST /organizations/{org_id}/issues/{issue_id}/comments` (supports optional `parent_comment_id` and `mention_user_ids`; server computes `thread_depth`, locks reply visibility to parent, rejects depth > 4 & cross-boundary parents, persists `comment_mentions`, publishes `COMMENT_CREATED` / `COMMENT_REPLIED` / `COMMENT_MENTIONED`)
+   - `PATCH /organizations/{org_id}/comments/{comment_id}` (edits content & syncs validated `mention_user_ids`; locks reply/replied-parent visibility; publishes `COMMENT_UPDATED` / `COMMENT_MENTIONED`)
+   - `DELETE /organizations/{org_id}/comments/{comment_id}` (author/moderator only; scrubs text to `[Comment deleted]`, clears `comment_mentions`, preserves child replies, publishes `COMMENT_DELETED`)

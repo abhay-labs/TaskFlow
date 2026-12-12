@@ -193,6 +193,20 @@ export interface IssueLinkRead {
   created_at: string;
 }
 
+export interface CommentMentionRead {
+  user_id: string;
+  full_name: string;
+}
+
+export interface MentionCandidateRead {
+  user_id: string;
+  full_name: string;
+  project_role: string;
+  job_title?: string | null;
+  disambiguator: string;
+  email?: string | null;
+}
+
 export interface CommentRead {
   id: string;
   organization_id: string;
@@ -200,10 +214,15 @@ export interface CommentRead {
   issue_id: string;
   author_id: string;
   author: { id: string; full_name: string };
+  parent_comment_id?: string | null;
+  thread_depth?: number;
   content: string;
   visibility: "INTERNAL" | "EXTERNAL";
   is_edited: boolean;
   edited_at?: string | null;
+  is_deleted?: boolean;
+  mentions?: CommentMentionRead[];
+  replies?: CommentRead[];
   created_at: string;
   updated_at: string;
 }
@@ -211,6 +230,7 @@ export interface CommentRead {
 export interface PaginatedCommentsRead {
   items: CommentRead[];
   total: number;
+  total_comments?: number;
   page: number;
   page_size: number;
   total_pages: number;
