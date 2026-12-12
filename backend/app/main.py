@@ -11,8 +11,9 @@ from app.core.logging import configure_logging
 from app.core.metrics import metrics_registry
 from app.core.middleware import RequestContextMiddleware
 from app.database.redis import close_redis, get_redis, init_redis
-from app.database.session import get_db
+from app.database.session import AsyncSessionLocal, get_db
 from app.integrations.storage import get_storage_backend
+from app.modules.auth.jwt_keyring import check_postgres_jwt_sync
 from app.modules.attachments.router import router as attachments_router
 from app.modules.auth.router import router as auth_router
 from app.modules.boards.router import router as boards_router
@@ -38,6 +39,29 @@ logger = logging.getLogger("taskflow.app")
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    cfg = get_settings()
+    if not cfg.DATABASE_URL.strip().lower().startswith("sqlite"):
+        try:
+            async with AsyncSessionLocal() as session:
+                is_sync, status_code = await check_postgres_jwt_sync(session, cfg)
+        except Exception as exc:
+            if cfg.APP_ENV == "production":
+                raise RuntimeError(
+                    f"Startup failed: unable to verify PostgreSQL JWT keyring sync ({type(exc).__name__})"
+                ) from exc
+            logger.warning("PostgreSQL JWT keyring sync check skipped at startup: %s", type(exc).__name__)
+        else:
+            if not is_sync:
+                if cfg.APP_ENV == "production":
+                    raise RuntimeError(
+                        f"Startup blocked: PostgreSQL JWT keyring out of sync ({status_code}). "
+                        "Run 'python -m app.modules.auth.jwt_keyring sync' before starting production."
+                    )
+                logger.warning(
+                    "PostgreSQL JWT keyring out of sync (%s); run 'python -m app.modules.auth.jwt_keyring sync'",
+                    status_code,
+                )
+
     try:
         redis = await init_redis()
         await redis.ping()
@@ -84,13 +108,21 @@ def create_app() -> FastAPI:
 
     @app.get("/health/ready", tags=["Health"], summary="Infrastructure readiness probe")
     async def health_ready(db: AsyncSession = Depends(get_db)) -> JSONResponse:
+        current_cfg = get_settings()
         checks: dict[str, str] = {}
         overall_ok = True
 
-        # Database connectivity check
+        # Database connectivity & JWT keyring synchronization check
         try:
             await db.execute(text("SELECT 1"))
             checks["database"] = "ok"
+            if db.bind and db.bind.dialect.name == "postgresql":
+                is_sync, sync_code = await check_postgres_jwt_sync(db, current_cfg)
+                if not is_sync:
+                    checks["jwt_sync"] = f"error: {sync_code}"
+                    overall_ok = False
+                else:
+                    checks["jwt_sync"] = "ok"
         except Exception as exc:
             checks["database"] = f"error: {type(exc).__name__}"
             overall_ok = False
@@ -118,8 +150,8 @@ def create_app() -> FastAPI:
             status_code=status.HTTP_200_OK if overall_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
             content={
                 "status": "ready" if overall_ok else "degraded",
-                "service": cfg.APP_NAME,
-                "env": cfg.APP_ENV,
+                "service": current_cfg.APP_NAME,
+                "env": current_cfg.APP_ENV,
                 "checks": checks,
             },
         )

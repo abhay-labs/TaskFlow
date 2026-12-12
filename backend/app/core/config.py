@@ -1,5 +1,10 @@
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from functools import lru_cache
+import json
+import re
 from typing import Literal, Optional
+from urllib.parse import unquote, urlparse
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -10,12 +15,127 @@ MIN_SAFE_EMAIL_PROCESSING_LEASE_SECONDS = (
     EMAIL_TASK_HARD_TIME_LIMIT_SECONDS + EMAIL_LEASE_SAFETY_MARGIN_SECONDS
 )
 
+JWT_KEY_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+DEV_JWT_SECRET_DEFAULT = "taskflow-dev-secret-key-at-least-32-chars-long"
+_PLACEHOLDER_MARKERS = (
+    "replace_with",
+    "changeme",
+    "change-me",
+    "your-secret",
+    "dev-secret",
+    "example-secret",
+    "secret-key-at-least",
+)
+_DEV_DB_PASSWORDS = {
+    "",
+    "taskflow_dev_password",
+    "taskflow_app_dev_password",
+    "taskflow_superadmin_dev_password",
+    "postgres",
+    "password",
+    "changeme",
+    "secret",
+}
+_DEV_STORAGE_ACCESS_KEYS = {"", "taskflow_minio", "minioadmin"}
+_DEV_STORAGE_SECRET_KEYS = {"", "taskflow_minio_secret", "minioadmin"}
+
+
+@dataclass(frozen=True)
+class PreviousJWTKey:
+    kid: str
+    secret: str
+    expires_at: Optional[datetime] = None
+
+
+def _contains_placeholder_marker(value: str) -> bool:
+    lowered = value.strip().lower()
+    return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
+
+
+def _is_weak_or_placeholder_secret(value: str) -> bool:
+    stripped = value.strip()
+    if len(stripped) < 32:
+        return True
+    if stripped == DEV_JWT_SECRET_DEFAULT or _contains_placeholder_marker(stripped):
+        return True
+    if len(set(stripped)) < 8:
+        return True
+    return False
+
+
+def _extract_url_password(url: Optional[str]) -> Optional[str]:
+    if not url:
+        return None
+    parsed = urlparse(url.strip())
+    if parsed.password is None:
+        return None
+    return unquote(parsed.password)
+
+
+def _is_dev_or_placeholder_credential(value: Optional[str], dev_defaults: set[str]) -> bool:
+    if value is None:
+        return True
+    cleaned = value.strip()
+    if cleaned.lower() in dev_defaults:
+        return True
+    return _contains_placeholder_marker(cleaned)
+
+
+def parse_previous_jwt_keys(
+    raw_json: str, *, active_kid: str
+) -> list[PreviousJWTKey]:
+    try:
+        parsed = json.loads(raw_json or "[]")
+    except json.JSONDecodeError as exc:
+        raise ValueError("JWT_PREVIOUS_KEYS_JSON must be valid JSON") from exc
+    if not isinstance(parsed, list):
+        raise ValueError("JWT_PREVIOUS_KEYS_JSON must be a JSON array")
+
+    keys: list[PreviousJWTKey] = []
+    seen_kids: set[str] = set()
+    for item in parsed:
+        if not isinstance(item, dict):
+            raise ValueError("Each entry in JWT_PREVIOUS_KEYS_JSON must be a JSON object")
+        kid = str(item.get("kid", "")).strip()
+        secret = item.get("secret")
+        raw_expires = item.get("expires_at")
+
+        if not JWT_KEY_ID_PATTERN.match(kid):
+            raise ValueError("JWT_PREVIOUS_KEYS_JSON entry kid must match ^[A-Za-z0-9._-]{1,64}$")
+        if kid == active_kid:
+            raise ValueError("JWT_PREVIOUS_KEYS_JSON entry kid must differ from active JWT_KEY_ID")
+        if kid in seen_kids:
+            raise ValueError("JWT_PREVIOUS_KEYS_JSON contains duplicate kid entries")
+        seen_kids.add(kid)
+
+        if not isinstance(secret, str) or len(secret) < 32:
+            raise ValueError("Each entry in JWT_PREVIOUS_KEYS_JSON must have a secret of at least 32 characters")
+
+        expires_dt: Optional[datetime] = None
+        if raw_expires is not None and str(raw_expires).strip() != "":
+            try:
+                norm = str(raw_expires).strip()
+                if norm.endswith("Z"):
+                    norm = norm[:-1] + "+00:00"
+                expires_dt = datetime.fromisoformat(norm)
+            except ValueError as exc:
+                raise ValueError(
+                    "JWT_PREVIOUS_KEYS_JSON expires_at must be an ISO-8601 timestamp with timezone"
+                ) from exc
+            if expires_dt.tzinfo is None:
+                raise ValueError("JWT_PREVIOUS_KEYS_JSON expires_at must include UTC/timezone offset")
+            expires_dt = expires_dt.astimezone(timezone.utc)
+
+        keys.append(PreviousJWTKey(kid=kid, secret=secret, expires_at=expires_dt))
+    return keys
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=(".env", ".env.development", "../.env", "../.env.development"),
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     APP_NAME: str = "TaskFlow"
@@ -62,7 +182,9 @@ class Settings(BaseSettings):
     RATE_LIMIT_UPLOAD_PER_MIN: int = 20
 
     # Security & JWT
+    JWT_KEY_ID: str = "primary"
     JWT_SECRET_KEY: str = "taskflow-dev-secret-key-at-least-32-chars-long"
+    JWT_PREVIOUS_KEYS_JSON: str = "[]"
     JWT_ALGORITHM: str = "HS256"
     JWT_ISSUER: str = "taskflow.api"
     JWT_AUDIENCE: str = "taskflow.clients"
@@ -123,6 +245,9 @@ class Settings(BaseSettings):
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 
+    def parsed_previous_jwt_keys(self) -> list[PreviousJWTKey]:
+        return parse_previous_jwt_keys(self.JWT_PREVIOUS_KEYS_JSON, active_kid=self.JWT_KEY_ID)
+
     @property
     def allowed_attachment_extensions(self) -> set[str]:
         return {e.strip().lower() for e in self.ATTACHMENT_ALLOWED_EXTENSIONS.split(",") if e.strip()}
@@ -130,6 +255,22 @@ class Settings(BaseSettings):
     @property
     def allowed_attachment_mime_types(self) -> set[str]:
         return {m.strip().lower() for m in self.ATTACHMENT_ALLOWED_MIME_TYPES.split(",") if m.strip()}
+
+    @field_validator("JWT_KEY_ID")
+    @classmethod
+    def validate_jwt_key_id(cls, value: str) -> str:
+        clean = value.strip()
+        if not JWT_KEY_ID_PATTERN.match(clean):
+            raise ValueError("JWT_KEY_ID must match ^[A-Za-z0-9._-]{1,64}$")
+        return clean
+
+    @field_validator("JWT_ALGORITHM")
+    @classmethod
+    def validate_jwt_algorithm(cls, value: str) -> str:
+        clean = value.strip().upper()
+        if clean != "HS256":
+            raise ValueError("JWT_ALGORITHM must be HS256")
+        return clean
 
     @field_validator("SMTP_PORT")
     @classmethod
@@ -172,6 +313,101 @@ class Settings(BaseSettings):
                 f"EMAIL_PROCESSING_LEASE_SECONDS ({self.EMAIL_PROCESSING_LEASE_SECONDS}s) must be strictly "
                 f"greater than EMAIL_CONNECTION_TIMEOUT ({self.EMAIL_CONNECTION_TIMEOUT}s)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_jwt_and_production_security(self) -> "Settings":
+        previous_keys = parse_previous_jwt_keys(
+            self.JWT_PREVIOUS_KEYS_JSON, active_kid=self.JWT_KEY_ID
+        )
+
+        if self.COOKIE_SAMESITE == "none" and not self.COOKIE_SECURE:
+            raise ValueError("COOKIE_SECURE must be True when COOKIE_SAMESITE is 'none'")
+
+        if self.APP_ENV != "production":
+            return self
+
+        if self.DEBUG:
+            raise ValueError("DEBUG must be False when APP_ENV=production")
+        if not self.COOKIE_SECURE:
+            raise ValueError("COOKIE_SECURE must be True when APP_ENV=production")
+
+        if _is_weak_or_placeholder_secret(self.JWT_SECRET_KEY):
+            raise ValueError(
+                "JWT_SECRET_KEY must be a high-entropy non-default secret (>=32 chars) in production"
+            )
+        for prev in previous_keys:
+            if _is_weak_or_placeholder_secret(prev.secret):
+                raise ValueError(
+                    "JWT_PREVIOUS_KEYS_JSON secrets must not use development or placeholder values in production"
+                )
+            if prev.secret == self.JWT_SECRET_KEY:
+                raise ValueError(
+                    "JWT_PREVIOUS_KEYS_JSON must not duplicate the active JWT_SECRET_KEY in production"
+                )
+            if prev.expires_at is None:
+                raise ValueError(
+                    "JWT_PREVIOUS_KEYS_JSON entries must define an explicit expires_at timestamp in production"
+                )
+
+        issuer = (self.JWT_ISSUER or "").strip()
+        if len(issuer) < 3 or _contains_placeholder_marker(issuer):
+            raise ValueError("JWT_ISSUER must be set to a valid non-placeholder identifier in production")
+
+        audience = (self.JWT_AUDIENCE or "").strip()
+        if len(audience) < 3 or _contains_placeholder_marker(audience):
+            raise ValueError("JWT_AUDIENCE must be set to a valid non-placeholder identifier in production")
+
+        if not self.DATABASE_URL or not self.DATABASE_URL.strip().lower().startswith("postgresql"):
+            raise ValueError("DATABASE_URL must be a PostgreSQL connection URL in production")
+        if _is_dev_or_placeholder_credential(_extract_url_password(self.DATABASE_URL), _DEV_DB_PASSWORDS):
+            raise ValueError("DATABASE_URL must not use development or placeholder credentials in production")
+
+        if not self.SUPERADMIN_DATABASE_URL or not self.SUPERADMIN_DATABASE_URL.strip().lower().startswith("postgresql"):
+            raise ValueError("SUPERADMIN_DATABASE_URL must be a PostgreSQL connection URL in production")
+        if _is_dev_or_placeholder_credential(
+            _extract_url_password(self.SUPERADMIN_DATABASE_URL), _DEV_DB_PASSWORDS
+        ):
+            raise ValueError(
+                "SUPERADMIN_DATABASE_URL must not use development or placeholder credentials in production"
+            )
+
+        if self.MIGRATION_DATABASE_URL and _is_dev_or_placeholder_credential(
+            _extract_url_password(self.MIGRATION_DATABASE_URL), _DEV_DB_PASSWORDS
+        ):
+            raise ValueError(
+                "MIGRATION_DATABASE_URL must not use development or placeholder credentials in production"
+            )
+
+        if self.STORAGE_BACKEND == "s3":
+            if _is_dev_or_placeholder_credential(self.STORAGE_ACCESS_KEY, _DEV_STORAGE_ACCESS_KEYS):
+                raise ValueError(
+                    "STORAGE_ACCESS_KEY must not use development or placeholder credentials in production"
+                )
+            if _is_dev_or_placeholder_credential(self.STORAGE_SECRET_KEY, _DEV_STORAGE_SECRET_KEYS):
+                raise ValueError(
+                    "STORAGE_SECRET_KEY must not use development or placeholder credentials in production"
+                )
+
+        for field_name, val in (
+            ("REDIS_URL", self.REDIS_URL),
+            ("CELERY_BROKER_URL", self.CELERY_BROKER_URL),
+            ("CELERY_RESULT_BACKEND", self.CELERY_RESULT_BACKEND),
+        ):
+            if not (val or "").strip() or _contains_placeholder_marker(val):
+                raise ValueError(f"{field_name} must be configured without placeholders in production")
+
+        if not (self.APP_BASE_URL or "").strip() or _contains_placeholder_marker(self.APP_BASE_URL):
+            raise ValueError("APP_BASE_URL must be configured without placeholders in production")
+
+        origins = self.cors_origin_list
+        if not origins or any(o == "*" or _contains_placeholder_marker(o) for o in origins):
+            raise ValueError("CORS_ORIGINS must specify explicit non-wildcard origins in production")
+
+        if self.EMAIL_NOTIFICATIONS_ENABLED and self.EMAIL_BACKEND == "smtp":
+            if not (self.SMTP_PASSWORD or "").strip() or _contains_placeholder_marker(self.SMTP_PASSWORD):
+                raise ValueError("SMTP_PASSWORD must be configured without placeholders when SMTP notifications are enabled in production")
+
         return self
 
     @field_validator("JWT_SECRET_KEY")

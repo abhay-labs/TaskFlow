@@ -52,12 +52,26 @@ def test_structured_json_logger_includes_request_id():
 
 
 def test_dev_and_prod_settings_validation():
-    dev = Settings(APP_ENV="development", DEBUG=True, COOKIE_SECURE=False)
+    dev = Settings(_env_file=None, APP_ENV="development", DEBUG=True, COOKIE_SECURE=False)
     prod = Settings(
+        _env_file=None,
         APP_ENV="production",
         DEBUG=False,
         COOKIE_SECURE=True,
-        JWT_SECRET_KEY="x" * 64,
+        APP_BASE_URL="https://taskflow.internal.company.com",
+        CORS_ORIGINS="https://taskflow.internal.company.com",
+        DATABASE_URL="postgresql+asyncpg://taskflow_app:ProdAppPass948271!@postgres:5432/taskflow",
+        SUPERADMIN_DATABASE_URL="postgresql+asyncpg://taskflow_superadmin:ProdSaPass736251!@postgres:5432/taskflow",
+        STORAGE_ACCESS_KEY="PROD_S3_ACCESS_948271",
+        STORAGE_SECRET_KEY="PROD_S3_SECRET_837462910293",
+        STORAGE_SECURE=True,
+        REDIS_URL="redis://:ProdRedisPass8472!@redis:6379/0",
+        CELERY_BROKER_URL="redis://:ProdRedisPass8472!@redis:6379/1",
+        CELERY_RESULT_BACKEND="redis://:ProdRedisPass8472!@redis:6379/2",
+        JWT_KEY_ID="key-2026-12",
+        JWT_SECRET_KEY="P9!vK3#mQ8$zL2@wR7^tN5&yB4*cX6%dF1+hJ0=nM",
+        JWT_ISSUER="taskflow.prod.api",
+        JWT_AUDIENCE="taskflow.prod.clients",
     )
     assert dev.APP_ENV == "development"
     assert prod.APP_ENV == "production"

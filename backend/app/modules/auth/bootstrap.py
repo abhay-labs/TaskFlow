@@ -7,13 +7,18 @@ import logging
 import os
 from typing import Optional
 import uuid
-from jose import JWTError, jwt
+from jose import JWTError
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.exceptions import AppError, ForbiddenError
-from app.core.security import create_access_token, hash_password
+from app.core.security import (
+    create_access_token,
+    decode_jwt_with_keyring,
+    encode_jwt_with_active_key,
+    hash_password,
+)
 from app.database.session import superadmin_session_scope
 from app.modules.auth.models import User
 
@@ -42,20 +47,13 @@ def issue_bootstrap_verification_token(email: str, *, ttl_minutes: int = 15) -> 
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=ttl_minutes)).timestamp()),
     }
-    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return encode_jwt_with_active_key(payload)
 
 
 def verify_bootstrap_verification_token(token: str, expected_email: str) -> str:
     """Validate signed bootstrap verification token and bind strictly to expected_email."""
-    settings = get_settings()
     try:
-        payload = jwt.decode(
-            token,
-            settings.JWT_SECRET_KEY,
-            algorithms=[settings.JWT_ALGORITHM],
-            issuer=settings.JWT_ISSUER,
-            audience=settings.JWT_AUDIENCE,
-        )
+        payload = decode_jwt_with_keyring(token)
     except JWTError as exc:
         raise ForbiddenError(
             "Invalid or expired Super Admin bootstrap verification token",

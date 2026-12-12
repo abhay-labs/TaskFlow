@@ -112,11 +112,27 @@ async def pg_clean_db(monkeypatch) -> AsyncGenerator[AsyncEngine, None]:
             await conn.execute(text("SET LOCAL ROLE taskflow_rls_fn"))
             await conn.execute(
                 text(
-                    "INSERT INTO internal_security.auth_secrets (key_id, hmac_secret, is_active) "
-                    "VALUES ('primary', :secret, true) "
-                    "ON CONFLICT (key_id) DO UPDATE SET hmac_secret = EXCLUDED.hmac_secret, is_active = true"
+                    "UPDATE internal_security.auth_secrets SET key_role = 'retired', is_active = false "
+                    "WHERE key_id <> :kid"
                 ),
-                {"secret": get_settings().JWT_SECRET_KEY},
+                {"kid": get_settings().JWT_KEY_ID},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO internal_security.auth_secrets (key_id, hmac_secret, key_role, is_active, expires_at) "
+                    "VALUES (:kid, :secret, 'signing', true, NULL) "
+                    "ON CONFLICT (key_id) DO UPDATE SET "
+                    "hmac_secret = EXCLUDED.hmac_secret, key_role = 'signing', is_active = true, expires_at = NULL"
+                ),
+                {"kid": get_settings().JWT_KEY_ID, "secret": get_settings().JWT_SECRET_KEY},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO internal_security.auth_jwt_policy (policy_id, issuer, audience) "
+                    "VALUES (true, :iss, :aud) "
+                    "ON CONFLICT (policy_id) DO UPDATE SET issuer = EXCLUDED.issuer, audience = EXCLUDED.audience"
+                ),
+                {"iss": get_settings().JWT_ISSUER, "aud": get_settings().JWT_AUDIENCE},
             )
 
     await _truncate()

@@ -30,6 +30,47 @@ def generate_opaque_token() -> str:
     return secrets.token_urlsafe(48)
 
 
+def _resolve_verification_secret(kid: str) -> str:
+    settings = get_settings()
+    if kid == settings.JWT_KEY_ID:
+        return settings.JWT_SECRET_KEY
+    now = datetime.now(timezone.utc)
+    for prev in settings.parsed_previous_jwt_keys():
+        if prev.kid == kid:
+            if prev.expires_at is not None and prev.expires_at <= now:
+                raise JWTError("JWT signing key is retired")
+            return prev.secret
+    raise JWTError("Unknown JWT signing key id")
+
+
+def encode_jwt_with_active_key(payload: dict[str, Any]) -> str:
+    settings = get_settings()
+    return jwt.encode(
+        payload,
+        settings.JWT_SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+        headers={"kid": settings.JWT_KEY_ID},
+    )
+
+
+def decode_jwt_with_keyring(token: str) -> dict[str, Any]:
+    settings = get_settings()
+    header = jwt.get_unverified_header(token)
+    if header.get("alg") != settings.JWT_ALGORITHM:
+        raise JWTError("Unsupported JWT algorithm")
+    kid = str(header.get("kid") or "").strip()
+    if not kid:
+        raise JWTError("Missing JWT key id")
+    secret = _resolve_verification_secret(kid)
+    return jwt.decode(
+        token,
+        secret,
+        algorithms=[settings.JWT_ALGORITHM],
+        audience=settings.JWT_AUDIENCE,
+        issuer=settings.JWT_ISSUER,
+    )
+
+
 def create_access_token(
     subject: str,
     extra_claims: Optional[dict[str, Any]] = None,
@@ -50,19 +91,12 @@ def create_access_token(
     }
     if extra_claims:
         payload.update(extra_claims)
-    encoded = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    encoded = encode_jwt_with_active_key(payload)
     return encoded, jti, expire
 
 
 def decode_access_token(token: str) -> dict[str, Any]:
-    settings = get_settings()
-    payload = jwt.decode(
-        token,
-        settings.JWT_SECRET_KEY,
-        algorithms=[settings.JWT_ALGORITHM],
-        audience=settings.JWT_AUDIENCE,
-        issuer=settings.JWT_ISSUER,
-    )
+    payload = decode_jwt_with_keyring(token)
     if payload.get("type") != "access" or not payload.get("sub"):
         raise JWTError("Invalid access token claims")
     return payload
