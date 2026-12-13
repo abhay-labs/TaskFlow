@@ -27,10 +27,16 @@ flowchart TB
 3. **Database High Availability:** PostgreSQL Primary with synchronous/async streaming replication to Hot Standby (`wal_level = replica`), monitored via replication lag alerts.
 4. **Zero-Downtime Deploys:**
    - Take pre-deploy `pg_dump` snapshot.
-   - Inject production secrets from your deployment secret manager (never commit `.env` or use dev placeholders; verify `DEBUG=false`, `COOKIE_SECURE=true`, strong `JWT_SECRET_KEY`, and unique DB/S3 credentials).
-   - Run backward-compatible Alembic migrations (`alembic upgrade head`) using `MIGRATION_DATABASE_URL`.
-   - Provision/sync the JWT keyring and policy into PostgreSQL: `python -m app.modules.auth.jwt_keyring sync` (requires `MIGRATION_DATABASE_URL`; omit `MIGRATION_DATABASE_URL` from runtime application containers).
-   - Rolling-restart `app-1`, verify `/health/ready` (`database`, `redis`, `storage`, `jwt_sync` all `ok`), then rolling-restart `app-2` and `celery_worker`.
+   - Inject production secrets from your deployment secret manager (never commit `.env` or use dev placeholders; verify `DEBUG=false`, `COOKIE_SECURE=true`, strong `JWT_SECRET_KEY`, `REDIS_PASSWORD`, `MINIO_ROOT_*`, `MINIO_APP_*`, and unique DB/S3 credentials).
+   - Start infrastructure (`postgres`, `redis`, `minio`, `minio_init`) cleanly before migrations, then run backward-compatible Alembic migrations and JWT keyring sync in an ephemeral job supplying `MIGRATION_DATABASE_URL` (which is **never** present in runtime `backend` or `celery_worker` containers):
+     ```bash
+     docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production run --rm --no-deps \
+       -e MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" \
+       -e POSTGRES_APP_PASSWORD="$POSTGRES_APP_PASSWORD" \
+       -e POSTGRES_SUPERADMIN_PASSWORD="$POSTGRES_SUPERADMIN_PASSWORD" \
+       backend sh -c "alembic upgrade head && python -m app.modules.auth.jwt_keyring sync"
+     ```
+   - Rolling-restart `app-1` (`backend`), wait for container healthcheck (`GET /health/ready` verifying `database`, `redis`, `storage`, `jwt_sync` all `ok`), then `celery_worker` (`python -m app.workers.healthcheck` bounded worker ping), and `frontend` (`depends_on: backend: condition: service_healthy`).
 5. **Rollback Procedure:** Drain traffic from new app containers, revert to previous immutable image tag, re-sync the matching JWT keyring if rotated (`python -m app.modules.auth.jwt_keyring sync`), and execute `alembic downgrade -1` (or restore pre-deploy snapshot if schema change was destructive).
 
 ## Secret Management & JWT Key Rotation Runbook
@@ -105,8 +111,18 @@ flowchart TB
   ```bash
   COMPOSE_PROFILES=core,backup,monitoring docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
   ```
-  - Production `STORAGE_ACCESS_KEY` must use the dedicated scoped `taskflow-app-object-rw` service account (`taskflow_minio_app`, zero `s3:DeleteObjectVersion` or `s3:BypassGovernanceRetention`).
-  - Existing PostgreSQL clusters must execute `docker exec -e PG_BACKUP_PASSWORD=... taskflow_postgres /usr/local/bin/ensure-backup-role.sh` once after upgrade so `taskflow_backup` exists before `02:00 UTC` physical base backups run.
+  - Production `STORAGE_ACCESS_KEY` must use the dedicated scoped `taskflow-app-object-rw` service account (`taskflow_minio_app`, zero `s3:DeleteObjectVersion` or `s3:BypassGovernanceRetention`). `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD` remain strictly isolated to `minio` and `minio_init` and are never injected into `backend` or `celery_worker`.
+  - **Existing PostgreSQL Volume Upgrades / Role Credential Reconciliation:** `01-init-roles.sh` only creates roles if absent during fresh `PGDATA` initialization and never silently alters existing installations. On existing volumes, execute explicit reconciliation without logging passwords:
+    ```bash
+    docker exec -e POSTGRES_USER="$POSTGRES_USER" -e POSTGRES_DB="$POSTGRES_DB" \
+      -e POSTGRES_APP_PASSWORD="$POSTGRES_APP_PASSWORD" -e POSTGRES_SUPERADMIN_PASSWORD="$POSTGRES_SUPERADMIN_PASSWORD" \
+      -e POSTGRES_REQUIRE_EXPLICIT_PASSWORDS=true taskflow_postgres \
+      /usr/local/bin/ensure-runtime-roles.sh --reconcile-passwords
+    docker exec -e POSTGRES_USER="$POSTGRES_USER" -e POSTGRES_DB="$POSTGRES_DB" \
+      -e PG_BACKUP_PASSWORD="$PG_BACKUP_PASSWORD" -e BACKUP_ENABLED=true \
+      -e POSTGRES_REQUIRE_EXPLICIT_PASSWORDS=true taskflow_postgres \
+      /usr/local/bin/ensure-backup-role.sh --reconcile-passwords
+    ```
   - Provision host storage for `taskflow_backup_staging` (>= 2.5x attachment bucket + 35d noncurrent history) and monitor `TaskFlowBackupStagingSpaceLow`.
   - Scheduled physical `wal-g backup-push` runs at `02:00 UTC` as OS user `postgres`; `backup_runner` runs `*/10` MinIO snapshots, `02:15 UTC` globals export, and `04:00 UTC` read-only verification using strictly separated `BACKUP_VERIFIER_S3_*` credentials; `prune_retention.sh` runs manually/separately under `taskflow-backup-maintainer` past `BACKUP_OBJECT_LOCK_DAYS` (`>= 21d > 14d`).
   - See [BACKUP_AND_RECOVERY_PLAN.md](file:///E:/taskflow/docs/BACKUP_AND_RECOVERY_PLAN.md) for offline key escrow, RPO/RTO alerts, Redis compromise JWT rotation, and PITR runbooks.

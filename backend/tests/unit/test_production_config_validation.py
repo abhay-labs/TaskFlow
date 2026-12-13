@@ -147,3 +147,173 @@ def test_development_and_test_configs_continue_working():
     assert dev.JWT_KEY_ID == "primary"
     assert dev.JWT_ISSUER == "taskflow.api"
     assert tst.APP_ENV == "test"
+
+
+def test_worker_production_role_enforces_least_privilege_without_api_jwt_secret(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    monkeypatch.delenv("JWT_KEY_ID", raising=False)
+    monkeypatch.delenv("JWT_PREVIOUS_KEYS_JSON", raising=False)
+    worker_cfg = Settings(
+        _env_file=None,
+        APP_ENV="production",
+        TASKFLOW_RUNTIME_ROLE="worker",
+        DEBUG=False,
+        APP_BASE_URL="https://taskflow.internal.company.com",
+        DATABASE_URL="postgresql+asyncpg://taskflow_app:Str0ngProdAppPw_8472!@postgres:5432/taskflow",
+        SUPERADMIN_DATABASE_URL="postgresql+asyncpg://taskflow_superadmin:Str0ngProdSaPw_9153!@postgres:5432/taskflow",
+        STORAGE_BACKEND="s3",
+        STORAGE_ACCESS_KEY="taskflow_minio_app",
+        STORAGE_SECRET_KEY="Pr0dS3cretKey!849201746281",
+        STORAGE_BUCKET="taskflow-prod-attachments",
+        STORAGE_SECURE=False,
+        REDIS_URL="redis://:ProdRedisAuth_7182!@redis:6379/0",
+        CELERY_BROKER_URL="redis://:ProdRedisAuth_7182!@redis:6379/1",
+        CELERY_RESULT_BACKEND="redis://:ProdRedisAuth_7182!@redis:6379/2",
+    )
+    assert worker_cfg.TASKFLOW_RUNTIME_ROLE == "worker"
+    assert worker_cfg.JWT_SECRET_KEY == DEV_JWT_SECRET_DEFAULT
+
+    with pytest.raises(ValueError, match="REDIS_URL"):
+        Settings(
+            _env_file=None,
+            APP_ENV="production",
+            TASKFLOW_RUNTIME_ROLE="worker",
+            DEBUG=False,
+            APP_BASE_URL="https://taskflow.internal.company.com",
+            DATABASE_URL="postgresql+asyncpg://taskflow_app:Str0ngProdAppPw_8472!@postgres:5432/taskflow",
+            SUPERADMIN_DATABASE_URL="postgresql+asyncpg://taskflow_superadmin:Str0ngProdSaPw_9153!@postgres:5432/taskflow",
+            STORAGE_BACKEND="s3",
+            STORAGE_ACCESS_KEY="taskflow_minio_app",
+            STORAGE_SECRET_KEY="Pr0dS3cretKey!849201746281",
+            STORAGE_BUCKET="taskflow-prod-attachments",
+            REDIS_URL="redis://redis:6379/0",
+            CELERY_BROKER_URL="redis://:ProdRedisAuth_7182!@redis:6379/1",
+            CELERY_RESULT_BACKEND="redis://:ProdRedisAuth_7182!@redis:6379/2",
+        )
+
+    with pytest.raises(ValueError, match="STORAGE_ACCESS_KEY"):
+        Settings(
+            _env_file=None,
+            APP_ENV="production",
+            TASKFLOW_RUNTIME_ROLE="worker",
+            DEBUG=False,
+            APP_BASE_URL="https://taskflow.internal.company.com",
+            DATABASE_URL="postgresql+asyncpg://taskflow_app:Str0ngProdAppPw_8472!@postgres:5432/taskflow",
+            SUPERADMIN_DATABASE_URL="postgresql+asyncpg://taskflow_superadmin:Str0ngProdSaPw_9153!@postgres:5432/taskflow",
+            STORAGE_BACKEND="s3",
+            STORAGE_ACCESS_KEY="taskflow_minio_root",
+            STORAGE_SECRET_KEY="Pr0dS3cretKey!849201746281",
+            STORAGE_BUCKET="taskflow-prod-attachments",
+            REDIS_URL="redis://:ProdRedisAuth_7182!@redis:6379/0",
+            CELERY_BROKER_URL="redis://:ProdRedisAuth_7182!@redis:6379/1",
+            CELERY_RESULT_BACKEND="redis://:ProdRedisAuth_7182!@redis:6379/2",
+        )
+
+    with pytest.raises(ValueError, match="STORAGE_SECRET_KEY"):
+        Settings(
+            _env_file=None,
+            APP_ENV="production",
+            TASKFLOW_RUNTIME_ROLE="worker",
+            DEBUG=False,
+            APP_BASE_URL="https://taskflow.internal.company.com",
+            DATABASE_URL="postgresql+asyncpg://taskflow_app:Str0ngProdAppPw_8472!@postgres:5432/taskflow",
+            SUPERADMIN_DATABASE_URL="postgresql+asyncpg://taskflow_superadmin:Str0ngProdSaPw_9153!@postgres:5432/taskflow",
+            STORAGE_BACKEND="s3",
+            STORAGE_ACCESS_KEY="taskflow_minio_app",
+            STORAGE_SECRET_KEY="taskflow_minio_app_dev_password",
+            STORAGE_BUCKET="taskflow-prod-attachments",
+            REDIS_URL="redis://:ProdRedisAuth_7182!@redis:6379/0",
+            CELERY_BROKER_URL="redis://:ProdRedisAuth_7182!@redis:6379/1",
+            CELERY_RESULT_BACKEND="redis://:ProdRedisAuth_7182!@redis:6379/2",
+        )
+
+
+def test_celery_worker_healthcheck_bounded_response(monkeypatch):
+    from app.workers import healthcheck
+
+    monkeypatch.setattr(healthcheck.socket, "gethostname", lambda: "worker-node-1")
+
+    conn_calls: list[dict] = []
+
+    class FakeConn:
+        transport_options: dict = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def ensure_connection(self, **kwargs):
+            conn_calls.append({"ensure": kwargs, "transport": dict(self.transport_options)})
+
+    class FakeInspector:
+        def __init__(self, reply):
+            self._reply = reply
+
+        def ping(self):
+            return self._reply
+
+    monkeypatch.setattr(healthcheck.celery_app, "connection_for_write", lambda: FakeConn())
+    monkeypatch.setattr(
+        healthcheck.celery_app.control,
+        "inspect",
+        lambda **_kwargs: FakeInspector({"celery@worker-node-1": {"ok": "pong"}}),
+    )
+    assert healthcheck.check_worker_health(timeout_seconds=1.0) is True
+    assert conn_calls[0]["ensure"] == {"max_retries": 0}
+    assert conn_calls[0]["transport"]["retry_on_timeout"] is False
+
+    monkeypatch.setattr(
+        healthcheck.celery_app.control,
+        "inspect",
+        lambda **_kwargs: FakeInspector({}),
+    )
+    assert healthcheck.check_worker_health(timeout_seconds=1.0) is False
+
+    def raise_timeout(**_kwargs):
+        raise TimeoutError("broker timeout")
+
+    monkeypatch.setattr(healthcheck.celery_app.control, "inspect", raise_timeout)
+    assert healthcheck.check_worker_health(timeout_seconds=1.0) is False
+
+
+def test_migration_bootstrap_password_resolver_fails_closed_in_prod(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+
+    versions_dir = Path(__file__).resolve().parents[2] / "alembic" / "versions"
+
+    def _load_mod(name: str, filename: str):
+        spec = importlib.util.spec_from_file_location(name, versions_dir / filename)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    mig0002 = _load_mod("mig0002_test", "0002_stage2_identity_orgs_teams_rls.py")
+    mig0003 = _load_mod("mig0003_test", "0003_stage2_rls_hardening.py")
+
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("POSTGRES_APP_PASSWORD", raising=False)
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("POSTGRES_SUPERADMIN_PASSWORD", raising=False)
+    monkeypatch.delenv("SUPERADMIN_DATABASE_URL", raising=False)
+
+    with pytest.raises(RuntimeError, match="POSTGRES_APP_PASSWORD"):
+        mig0002._resolve_bootstrap_role_password(
+            "POSTGRES_APP_PASSWORD", "DATABASE_URL", "taskflow_app_dev_password", "taskflow_app"
+        )
+
+    with pytest.raises(RuntimeError, match="POSTGRES_SUPERADMIN_PASSWORD"):
+        mig0003._resolve_bootstrap_superadmin_password()
+
+    monkeypatch.setenv("POSTGRES_APP_PASSWORD", "Str0ngProdAppPw_8472!")
+    monkeypatch.setenv("POSTGRES_SUPERADMIN_PASSWORD", "Str0ngProdSaPw_9153!")
+    assert (
+        mig0002._resolve_bootstrap_role_password(
+            "POSTGRES_APP_PASSWORD", "DATABASE_URL", "taskflow_app_dev_password", "taskflow_app"
+        )
+        == "Str0ngProdAppPw_8472!"
+    )
+    assert mig0003._resolve_bootstrap_superadmin_password() == "Str0ngProdSaPw_9153!"

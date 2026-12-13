@@ -37,8 +37,21 @@ _DEV_DB_PASSWORDS = {
     "changeme",
     "secret",
 }
-_DEV_STORAGE_ACCESS_KEYS = {"", "taskflow_minio", "minioadmin"}
-_DEV_STORAGE_SECRET_KEYS = {"", "taskflow_minio_secret", "minioadmin"}
+_DEV_STORAGE_ACCESS_KEYS = {
+    "",
+    "taskflow_minio",
+    "taskflow_minio_root",
+    "minioadmin",
+}
+_DEV_STORAGE_SECRET_KEYS = {
+    "",
+    "taskflow_minio_secret",
+    "taskflow_minio_root_dev_password",
+    "taskflow_minio_app_dev_password",
+    "minioadmin",
+    "minioadmin123",
+}
+_DEV_REDIS_PASSWORDS = {"", "redis", "password", "changeme", "secret", "taskflow_redis_dev_password"}
 
 
 @dataclass(frozen=True)
@@ -141,6 +154,7 @@ class Settings(BaseSettings):
 
     APP_NAME: str = "TaskFlow"
     APP_ENV: Literal["development", "test", "production"] = "development"
+    TASKFLOW_RUNTIME_ROLE: Literal["api", "worker"] = "api"
     DEBUG: bool = True
     API_V1_PREFIX: str = "/api/v1"
     APP_BASE_URL: str = "http://localhost:5173"
@@ -352,52 +366,58 @@ class Settings(BaseSettings):
         if self.APP_ENV != "production":
             return self
 
-        proxy_entries = self.trusted_proxy_ip_list
-        if "*" in proxy_entries:
-            raise ValueError(
-                "TRUSTED_PROXY_IPS must never allow unrestricted '*' wildcard in production"
-            )
-        if self.PROXY_HEADERS_ENABLED and not proxy_entries:
-            raise ValueError(
-                "TRUSTED_PROXY_IPS must list explicit proxy IPs or CIDRs when PROXY_HEADERS_ENABLED=True in production"
-            )
-        if self.EDGE_TLS_MODE in ("external_ingress", "nginx_tls") and (
-            not self.PROXY_HEADERS_ENABLED or not proxy_entries
-        ):
-            raise ValueError(
-                "Selected EDGE_TLS_MODE requires PROXY_HEADERS_ENABLED=True and explicit TRUSTED_PROXY_IPS in production"
-            )
-
         if self.DEBUG:
             raise ValueError("DEBUG must be False when APP_ENV=production")
-        if not self.COOKIE_SECURE:
-            raise ValueError("COOKIE_SECURE must be True when APP_ENV=production")
 
-        if _is_weak_or_placeholder_secret(self.JWT_SECRET_KEY):
-            raise ValueError(
-                "JWT_SECRET_KEY must be a high-entropy non-default secret (>=32 chars) in production"
-            )
-        for prev in previous_keys:
-            if _is_weak_or_placeholder_secret(prev.secret):
+        if self.TASKFLOW_RUNTIME_ROLE == "api":
+            proxy_entries = self.trusted_proxy_ip_list
+            if "*" in proxy_entries:
                 raise ValueError(
-                    "JWT_PREVIOUS_KEYS_JSON secrets must not use development or placeholder values in production"
+                    "TRUSTED_PROXY_IPS must never allow unrestricted '*' wildcard in production"
                 )
-            if prev.secret == self.JWT_SECRET_KEY:
+            if self.PROXY_HEADERS_ENABLED and not proxy_entries:
                 raise ValueError(
-                    "JWT_PREVIOUS_KEYS_JSON must not duplicate the active JWT_SECRET_KEY in production"
+                    "TRUSTED_PROXY_IPS must list explicit proxy IPs or CIDRs when PROXY_HEADERS_ENABLED=True in production"
                 )
-            if prev.expires_at is None:
+            if self.EDGE_TLS_MODE in ("external_ingress", "nginx_tls") and (
+                not self.PROXY_HEADERS_ENABLED or not proxy_entries
+            ):
                 raise ValueError(
-                    "JWT_PREVIOUS_KEYS_JSON entries must define an explicit expires_at timestamp in production"
+                    "Selected EDGE_TLS_MODE requires PROXY_HEADERS_ENABLED=True and explicit TRUSTED_PROXY_IPS in production"
                 )
 
-        issuer = (self.JWT_ISSUER or "").strip()
-        if len(issuer) < 3 or _contains_placeholder_marker(issuer):
-            raise ValueError("JWT_ISSUER must be set to a valid non-placeholder identifier in production")
+            if not self.COOKIE_SECURE:
+                raise ValueError("COOKIE_SECURE must be True when APP_ENV=production")
 
-        audience = (self.JWT_AUDIENCE or "").strip()
-        if len(audience) < 3 or _contains_placeholder_marker(audience):
-            raise ValueError("JWT_AUDIENCE must be set to a valid non-placeholder identifier in production")
+            if _is_weak_or_placeholder_secret(self.JWT_SECRET_KEY):
+                raise ValueError(
+                    "JWT_SECRET_KEY must be a high-entropy non-default secret (>=32 chars) in production"
+                )
+            for prev in previous_keys:
+                if _is_weak_or_placeholder_secret(prev.secret):
+                    raise ValueError(
+                        "JWT_PREVIOUS_KEYS_JSON secrets must not use development or placeholder values in production"
+                    )
+                if prev.secret == self.JWT_SECRET_KEY:
+                    raise ValueError(
+                        "JWT_PREVIOUS_KEYS_JSON must not duplicate the active JWT_SECRET_KEY in production"
+                    )
+                if prev.expires_at is None:
+                    raise ValueError(
+                        "JWT_PREVIOUS_KEYS_JSON entries must define an explicit expires_at timestamp in production"
+                    )
+
+            issuer = (self.JWT_ISSUER or "").strip()
+            if len(issuer) < 3 or _contains_placeholder_marker(issuer):
+                raise ValueError("JWT_ISSUER must be set to a valid non-placeholder identifier in production")
+
+            audience = (self.JWT_AUDIENCE or "").strip()
+            if len(audience) < 3 or _contains_placeholder_marker(audience):
+                raise ValueError("JWT_AUDIENCE must be set to a valid non-placeholder identifier in production")
+
+            origins = self.cors_origin_list
+            if not origins or any(o == "*" or _contains_placeholder_marker(o) for o in origins):
+                raise ValueError("CORS_ORIGINS must specify explicit non-wildcard origins in production")
 
         if not self.DATABASE_URL or not self.DATABASE_URL.strip().lower().startswith("postgresql"):
             raise ValueError("DATABASE_URL must be a PostgreSQL connection URL in production")
@@ -429,21 +449,27 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "STORAGE_SECRET_KEY must not use development or placeholder credentials in production"
                 )
+            if not (self.STORAGE_BUCKET or "").strip() or _contains_placeholder_marker(self.STORAGE_BUCKET):
+                raise ValueError("STORAGE_BUCKET must be configured without placeholders in production")
 
         for field_name, val in (
             ("REDIS_URL", self.REDIS_URL),
             ("CELERY_BROKER_URL", self.CELERY_BROKER_URL),
             ("CELERY_RESULT_BACKEND", self.CELERY_RESULT_BACKEND),
         ):
-            if not (val or "").strip() or _contains_placeholder_marker(val):
+            cleaned_url = (val or "").strip()
+            if not cleaned_url or _contains_placeholder_marker(cleaned_url):
                 raise ValueError(f"{field_name} must be configured without placeholders in production")
+            parsed_scheme = urlparse(cleaned_url).scheme.lower()
+            if parsed_scheme not in ("redis", "rediss"):
+                raise ValueError(f"{field_name} must use a redis:// or rediss:// URL in production")
+            if _is_dev_or_placeholder_credential(_extract_url_password(cleaned_url), _DEV_REDIS_PASSWORDS):
+                raise ValueError(
+                    f"{field_name} must include a non-default Redis authentication password in production"
+                )
 
         if not (self.APP_BASE_URL or "").strip() or _contains_placeholder_marker(self.APP_BASE_URL):
             raise ValueError("APP_BASE_URL must be configured without placeholders in production")
-
-        origins = self.cors_origin_list
-        if not origins or any(o == "*" or _contains_placeholder_marker(o) for o in origins):
-            raise ValueError("CORS_ORIGINS must specify explicit non-wildcard origins in production")
 
         if self.EMAIL_NOTIFICATIONS_ENABLED and self.EMAIL_BACKEND == "smtp":
             if not (self.SMTP_PASSWORD or "").strip() or _contains_placeholder_marker(self.SMTP_PASSWORD):

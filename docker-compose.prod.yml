@@ -3,11 +3,27 @@
 #   EDGE_TLS_MODE=external_ingress docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
 # Usage (Model B - TLS Termination at Nginx):
 #   EDGE_TLS_MODE=nginx_tls TLS_CERTS_DIR=/etc/taskflow/certs docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Pre-deployment database & JWT keyring sync (never expose MIGRATION_DATABASE_URL inside runtime containers):
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production run --rm --no-deps \
+#     -e MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" backend \
+#     sh -c "alembic upgrade head && python -m app.modules.auth.jwt_keyring sync"
 
 services:
   postgres:
     ports: !reset []
     environment:
+      APP_ENV: production
+      POSTGRES_USER: ${POSTGRES_USER:-taskflow_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+      POSTGRES_APP_USER: ${POSTGRES_APP_USER:-taskflow_app}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+      POSTGRES_SUPERADMIN_USER: ${POSTGRES_SUPERADMIN_USER:-taskflow_superadmin}
+      POSTGRES_SUPERADMIN_PASSWORD: ${POSTGRES_SUPERADMIN_PASSWORD:?Set POSTGRES_SUPERADMIN_PASSWORD}
+      POSTGRES_REQUIRE_EXPLICIT_PASSWORDS: "true"
+      PG_BACKUP_USER: ${PG_BACKUP_USER:-taskflow_backup}
+      PG_BACKUP_PASSWORD: ${PG_BACKUP_PASSWORD:-}
       HTTPS_PROXY: http://s3_egress_proxy:8888
       HTTP_PROXY: http://s3_egress_proxy:8888
       NO_PROXY: localhost,127.0.0.1,postgres,minio,redis,s3_egress_proxy
@@ -26,33 +42,159 @@ services:
 
   redis:
     ports: !reset []
+    environment: !override
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD}
+    command:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$${REDIS_PASSWORD:-}" ]; then
+          echo "ERROR: REDIS_PASSWORD must be non-empty in production" >&2
+          exit 1
+        fi
+        umask 077
+        esc_pw="$$(printf '%s' "$$REDIS_PASSWORD" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+        printf 'requirepass "%s"\n' "$$esc_pw" > /tmp/redis-auth.conf
+        exec redis-server /tmp/redis-auth.conf --maxmemory 96mb --maxmemory-policy allkeys-lru
     networks: !override
       - taskflow_data
 
   minio:
     ports: !reset []
+    environment: !override
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
     networks: !override
       - taskflow_data
 
   minio_init:
+    environment: !override
+      APP_ENV: production
+      MINIO_INIT_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      MINIO_APP_USER: ${MINIO_APP_USER:?Set MINIO_APP_USER}
+      MINIO_APP_PASSWORD: ${MINIO_APP_PASSWORD:?Set MINIO_APP_PASSWORD}
+      EXPECTED_STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?Set STORAGE_ACCESS_KEY}
+      MINIO_BACKUP_USER: ${MINIO_BACKUP_USER:?Set MINIO_BACKUP_USER}
+      MINIO_BACKUP_PASSWORD: ${MINIO_BACKUP_PASSWORD:?Set MINIO_BACKUP_PASSWORD}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?Set STORAGE_BUCKET}
+      BACKUP_NONCURRENT_RETENTION_DAYS: ${BACKUP_NONCURRENT_RETENTION_DAYS:-35}
     networks: !override
       - taskflow_data
 
   backend:
     env_file: !reset []
     ports: !reset []
-    environment:
+    environment: !override
+      TASKFLOW_RUNTIME_ROLE: api
+      APP_NAME: ${APP_NAME:-TaskFlow}
       APP_ENV: production
       DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      API_V1_PREFIX: ${API_V1_PREFIX:-/api/v1}
+      APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL}
+      CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS}
       EDGE_TLS_MODE: ${EDGE_TLS_MODE:?Set EDGE_TLS_MODE to external_ingress or nginx_tls}
       PROXY_HEADERS_ENABLED: "true"
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.28.10.0/24}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-taskflow_app}:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-taskflow}
+      SUPERADMIN_DATABASE_URL: postgresql+asyncpg://${POSTGRES_SUPERADMIN_USER:-taskflow_superadmin}:${POSTGRES_SUPERADMIN_PASSWORD:?Set POSTGRES_SUPERADMIN_PASSWORD}@postgres:5432/${POSTGRES_DB:-taskflow}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-20}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-40}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/2
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      STORAGE_ENDPOINT_URL: ${STORAGE_ENDPOINT_URL:-http://minio:9000}
+      STORAGE_PUBLIC_ENDPOINT_URL: ${STORAGE_PUBLIC_ENDPOINT_URL:-}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?Set STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?Set STORAGE_SECRET_KEY}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?Set STORAGE_BUCKET}
+      STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+      STORAGE_SECURE: ${STORAGE_SECURE:-false}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-10485760}
+      ATTACHMENT_PRESIGN_EXPIRY_SECONDS: ${ATTACHMENT_PRESIGN_EXPIRY_SECONDS:-120}
+      JWT_KEY_ID: ${JWT_KEY_ID:?Set JWT_KEY_ID}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY}
+      JWT_PREVIOUS_KEYS_JSON: ${JWT_PREVIOUS_KEYS_JSON:-[]}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      JWT_ISSUER: ${JWT_ISSUER:-taskflow.api}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-taskflow.clients}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+      REFRESH_TOKEN_EXPIRE_DAYS: ${REFRESH_TOKEN_EXPIRE_DAYS:-7}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      COOKIE_SAMESITE: ${COOKIE_SAMESITE:-lax}
+      TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL: ${TASKFLOW_BOOTSTRAP_SUPERADMIN_EMAIL:-}
+      BOOTSTRAP_SUPERADMIN_REQUIRE_VERIFIED_EMAIL: ${BOOTSTRAP_SUPERADMIN_REQUIRE_VERIFIED_EMAIL:-true}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-smtp}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-abhayjaiswal919@gmail.com}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-TaskFlow}
+      SMTP_REPLY_TO: ${SMTP_REPLY_TO:-abhayjaiswal919@gmail.com}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-TaskFlow}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-abhayjaiswal919@gmail.com}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-abhayjaiswal919@gmail.com}
+      EMAIL_NOTIFICATIONS_ENABLED: ${EMAIL_NOTIFICATIONS_ENABLED:-false}
+      EMAIL_CONNECTION_TIMEOUT: ${EMAIL_CONNECTION_TIMEOUT:-15}
+      EMAIL_MAX_RETRIES: ${EMAIL_MAX_RETRIES:-5}
+      EMAIL_PROCESSING_LEASE_SECONDS: ${EMAIL_PROCESSING_LEASE_SECONDS:-120}
+      OIDC_ENABLED: ${OIDC_ENABLED:-false}
+      OIDC_PROVIDER_NAME: ${OIDC_PROVIDER_NAME:-}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      AUTOMATION_MAX_DEPTH: ${AUTOMATION_MAX_DEPTH:-3}
     networks: !override
       - taskflow_data
       - taskflow_internal
 
   celery_worker:
     env_file: !reset []
+    environment: !override
+      TASKFLOW_RUNTIME_ROLE: worker
+      APP_NAME: ${APP_NAME:-TaskFlow}
+      APP_ENV: production
+      DEBUG: "false"
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_APP_USER:-taskflow_app}:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-taskflow}
+      SUPERADMIN_DATABASE_URL: postgresql+asyncpg://${POSTGRES_SUPERADMIN_USER:-taskflow_superadmin}:${POSTGRES_SUPERADMIN_PASSWORD:?Set POSTGRES_SUPERADMIN_PASSWORD}@postgres:5432/${POSTGRES_DB:-taskflow}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-20}
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/0
+      CELERY_BROKER_URL: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/1
+      CELERY_RESULT_BACKEND: redis://:${REDIS_PASSWORD:?Set REDIS_PASSWORD}@redis:6379/2
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      STORAGE_ENDPOINT_URL: ${STORAGE_ENDPOINT_URL:-http://minio:9000}
+      STORAGE_ACCESS_KEY: ${STORAGE_ACCESS_KEY:?Set STORAGE_ACCESS_KEY}
+      STORAGE_SECRET_KEY: ${STORAGE_SECRET_KEY:?Set STORAGE_SECRET_KEY}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?Set STORAGE_BUCKET}
+      STORAGE_REGION: ${STORAGE_REGION:-us-east-1}
+      STORAGE_SECURE: ${STORAGE_SECURE:-false}
+      UPLOAD_ABANDONED_TTL_SECONDS: ${UPLOAD_ABANDONED_TTL_SECONDS:-3600}
+      EMAIL_BACKEND: ${EMAIL_BACKEND:-smtp}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-abhayjaiswal919@gmail.com}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-TaskFlow}
+      SMTP_REPLY_TO: ${SMTP_REPLY_TO:-abhayjaiswal919@gmail.com}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-TaskFlow}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-abhayjaiswal919@gmail.com}
+      EMAIL_REPLY_TO: ${EMAIL_REPLY_TO:-abhayjaiswal919@gmail.com}
+      EMAIL_NOTIFICATIONS_ENABLED: ${EMAIL_NOTIFICATIONS_ENABLED:-false}
+      EMAIL_CONNECTION_TIMEOUT: ${EMAIL_CONNECTION_TIMEOUT:-15}
+      EMAIL_MAX_RETRIES: ${EMAIL_MAX_RETRIES:-5}
+      EMAIL_PROCESSING_LEASE_SECONDS: ${EMAIL_PROCESSING_LEASE_SECONDS:-120}
     networks: !override
       - taskflow_data
       - taskflow_internal
@@ -79,6 +221,57 @@ services:
       - no-new-privileges:true
     networks: !override
       - taskflow_edge
+      - taskflow_internal
+
+  prometheus:
+    ports: !override
+      - "127.0.0.1:9090:9090"
+    networks: !override
+      - taskflow_internal
+      - taskflow_data
+
+  alertmanager:
+    ports: !override
+      - "127.0.0.1:9093:9093"
+    networks: !override
+      - taskflow_internal
+
+  grafana:
+    environment: !override
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        pw="$${GF_SECURITY_ADMIN_PASSWORD:-}"
+        lower_pw="$$(printf '%s' "$$pw" | tr '[:upper:]' '[:lower:]')"
+        case "$$lower_pw" in
+          ""|"admin"|"admin_dev_password"|"password"|"changeme"|"secret"|*replace_with*|*change-me*|*your-secret*|*dev_password*)
+            echo "ERROR: Production GF_SECURITY_ADMIN_PASSWORD must be an explicit non-default password" >&2
+            exit 1
+            ;;
+        esac
+        exec /run.sh "$$@"
+      - --
+    ports: !override
+      - "127.0.0.1:3000:3000"
+    networks: !override
+      - taskflow_internal
+
+  postgres_exporter:
+    environment:
+      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER:-taskflow_migrator}:${POSTGRES_PASSWORD:-}@postgres:5432/${POSTGRES_DB:-taskflow}?sslmode=disable
+    networks: !override
+      - taskflow_data
+      - taskflow_internal
+
+  redis_exporter:
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    networks: !override
+      - taskflow_data
       - taskflow_internal
 
 networks:

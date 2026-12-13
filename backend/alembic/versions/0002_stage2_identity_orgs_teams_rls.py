@@ -4,7 +4,9 @@ Revision ID: 0002_stage2
 Revises: 0001_foundation
 Create Date: 2026-12-11 23:26:00
 """
+import os
 from typing import Sequence, Union
+from urllib.parse import unquote, urlparse
 from alembic import op
 import sqlalchemy as sa
 
@@ -24,6 +26,33 @@ TENANT_RLS_TABLES = [
     "project_invitations",
     "audit_events",
 ]
+
+
+def _resolve_bootstrap_role_password(
+    env_var: str, url_env_var: str, dev_default: str, role_name: str
+) -> str:
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
+    raw = (os.environ.get(env_var) or "").strip()
+    if not raw and os.environ.get(url_env_var):
+        parsed = urlparse(os.environ[url_env_var].strip())
+        if parsed.password is not None:
+            raw = unquote(parsed.password).strip()
+    lower = raw.lower()
+    disallowed = {
+        "",
+        dev_default.lower(),
+        "taskflow_dev_password",
+        "postgres",
+        "password",
+        "changeme",
+        "secret",
+    }
+    if app_env == "production":
+        if lower in disallowed or "replace_with" in lower or "change-me" in lower:
+            raise RuntimeError(
+                f"Production migration requires explicit non-default {env_var} or {url_env_var} to create missing role '{role_name}'"
+            )
+    return raw or dev_default
 
 
 def upgrade() -> None:
@@ -370,18 +399,32 @@ def upgrade() -> None:
     # PostgreSQL Row-Level Security (RLS) defense-in-depth + NOBYPASSRLS runtime grants
     bind = op.get_bind()
     if bind.dialect.name == "postgresql":
-        op.execute(
-            """
-            DO $$
-            BEGIN
-                IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'taskflow_app') THEN
-                    CREATE ROLE taskflow_app WITH LOGIN PASSWORD 'taskflow_app_dev_password'
-                        NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-                END IF;
-            END
-            $$;
-            """
-        )
+        role_exists = bind.execute(
+            sa.text("SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'taskflow_app')")
+        ).scalar()
+        if not role_exists:
+            app_pw = _resolve_bootstrap_role_password(
+                "POSTGRES_APP_PASSWORD",
+                "DATABASE_URL",
+                "taskflow_app_dev_password",
+                "taskflow_app",
+            )
+            bind.execute(sa.text("SELECT set_config('taskflow.bootstrap_pw', :pw, true)"), {"pw": app_pw})
+            op.execute(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'taskflow_app') THEN
+                        EXECUTE format(
+                            'CREATE ROLE taskflow_app WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;',
+                            current_setting('taskflow.bootstrap_pw')
+                        );
+                    END IF;
+                    PERFORM set_config('taskflow.bootstrap_pw', '', true);
+                END
+                $$;
+                """
+            )
         op.execute("GRANT USAGE ON SCHEMA public TO taskflow_app;")
         op.execute(
             "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO taskflow_app;"

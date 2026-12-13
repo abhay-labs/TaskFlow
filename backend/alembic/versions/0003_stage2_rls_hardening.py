@@ -4,8 +4,11 @@ Revision ID: 0003_stage2_rls_hardening
 Revises: 0002_stage2
 Create Date: 2026-12-12 00:08:00
 """
+import os
 from typing import Sequence, Union
+from urllib.parse import unquote, urlparse
 from alembic import op
+import sqlalchemy as sa
 
 revision: str = "0003_stage2_rls_hardening"
 down_revision: Union[str, None] = "0002_stage2"
@@ -25,6 +28,31 @@ TENANT_RLS_TABLES = [
 ]
 
 
+def _resolve_bootstrap_superadmin_password() -> str:
+    app_env = os.environ.get("APP_ENV", "development").strip().lower()
+    raw = (os.environ.get("POSTGRES_SUPERADMIN_PASSWORD") or "").strip()
+    if not raw and os.environ.get("SUPERADMIN_DATABASE_URL"):
+        parsed = urlparse(os.environ["SUPERADMIN_DATABASE_URL"].strip())
+        if parsed.password is not None:
+            raw = unquote(parsed.password).strip()
+    lower = raw.lower()
+    disallowed = {
+        "",
+        "taskflow_superadmin_dev_password",
+        "taskflow_dev_password",
+        "postgres",
+        "password",
+        "changeme",
+        "secret",
+    }
+    if app_env == "production":
+        if lower in disallowed or "replace_with" in lower or "change-me" in lower:
+            raise RuntimeError(
+                "Production migration requires explicit non-default POSTGRES_SUPERADMIN_PASSWORD or SUPERADMIN_DATABASE_URL to create missing role 'taskflow_superadmin'"
+            )
+    return raw or "taskflow_superadmin_dev_password"
+
+
 def upgrade() -> None:
     bind = op.get_bind()
     if bind.dialect.name != "postgresql":
@@ -39,14 +67,31 @@ def upgrade() -> None:
                 CREATE ROLE taskflow_rls_fn NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE BYPASSRLS;
             END IF;
             EXECUTE format('GRANT taskflow_rls_fn TO %I WITH SET TRUE', current_user);
-            IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'taskflow_superadmin') THEN
-                CREATE ROLE taskflow_superadmin WITH LOGIN PASSWORD 'taskflow_superadmin_dev_password'
-                    NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
-            END IF;
         END
         $$;
         """
     )
+    sa_exists = bind.execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'taskflow_superadmin')")
+    ).scalar()
+    if not sa_exists:
+        sa_pw = _resolve_bootstrap_superadmin_password()
+        bind.execute(sa.text("SELECT set_config('taskflow.bootstrap_sa_pw', :pw, true)"), {"pw": sa_pw})
+        op.execute(
+            """
+            DO $$
+            BEGIN
+                IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'taskflow_superadmin') THEN
+                    EXECUTE format(
+                        'CREATE ROLE taskflow_superadmin WITH LOGIN PASSWORD %L NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;',
+                        current_setting('taskflow.bootstrap_sa_pw')
+                    );
+                END IF;
+                PERFORM set_config('taskflow.bootstrap_sa_pw', '', true);
+            END
+            $$;
+            """
+        )
     op.execute("GRANT USAGE ON SCHEMA public TO taskflow_superadmin;")
     op.execute("GRANT USAGE, CREATE ON SCHEMA public TO taskflow_rls_fn;")
     op.execute(

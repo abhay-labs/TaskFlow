@@ -24,10 +24,12 @@ COPY pg-wal-archive.sh /usr/local/bin/pg-wal-archive.sh
 COPY pg-wal-restore.sh /usr/local/bin/pg-wal-restore.sh
 COPY pg-physical-backup.sh /usr/local/bin/pg-physical-backup.sh
 COPY pg-entrypoint-backup.sh /usr/local/bin/pg-entrypoint-backup.sh
+COPY ensure-runtime-roles.sh /usr/local/bin/ensure-runtime-roles.sh
 COPY ensure-backup-role.sh /usr/local/bin/ensure-backup-role.sh
 
-RUN sed -i 's/\r$//' /usr/local/bin/pg-wal-archive.sh /usr/local/bin/pg-wal-restore.sh /usr/local/bin/pg-physical-backup.sh /usr/local/bin/pg-entrypoint-backup.sh /usr/local/bin/ensure-backup-role.sh \
-    && chmod 0755 /usr/local/bin/pg-wal-archive.sh /usr/local/bin/pg-wal-restore.sh /usr/local/bin/pg-physical-backup.sh /usr/local/bin/pg-entrypoint-backup.sh /usr/local/bin/ensure-backup-role.sh \
+RUN sed -i 's/\r$//' /usr/local/bin/pg-wal-archive.sh /usr/local/bin/pg-wal-restore.sh /usr/local/bin/pg-physical-backup.sh /usr/local/bin/pg-entrypoint-backup.sh /usr/local/bin/ensure-runtime-roles.sh /usr/local/bin/ensure-backup-role.sh \
+    && chmod 0755 /usr/local/bin/pg-wal-archive.sh /usr/local/bin/pg-wal-restore.sh /usr/local/bin/pg-physical-backup.sh /usr/local/bin/pg-entrypoint-backup.sh /usr/local/bin/ensure-runtime-roles.sh /usr/local/bin/ensure-backup-role.sh \
+    && cp /usr/local/bin/ensure-runtime-roles.sh /docker-entrypoint-initdb.d/01-init-roles.sh \
     && cp /usr/local/bin/ensure-backup-role.sh /docker-entrypoint-initdb.d/02-backup-role.sh \
     && mkdir -p /var/lib/postgresql/wal-status \
     && chown -R postgres:postgres /var/lib/postgresql/wal-status \
