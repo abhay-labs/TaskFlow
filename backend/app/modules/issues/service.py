@@ -11,11 +11,17 @@ from app.core.permissions import ProjectPermission, project_role_has_permission
 from app.modules.auth.models import User
 from app.modules.issues.custom_fields import CustomFieldService, extract_field_value
 from app.modules.issues.history import record_issue_history
+from app.modules.issues.resolution import sync_issue_resolved_at
+from app.modules.reports.cache import ReportsCache
 from app.modules.notifications.outbox import (
     build_outbox_idempotency_key,
     enqueue_notification_outbox,
 )
-from app.workers.tasks import dispatch_notification_outbox
+from app.modules.automation.outbox import (
+    build_automation_idempotency_key,
+    enqueue_automation_outbox,
+)
+from app.workers.tasks import dispatch_automation_outbox, dispatch_notification_outbox
 from app.modules.issues.models import (
     CustomFieldDefinition,
     Issue,
@@ -216,6 +222,7 @@ class IssueService:
             time_spent_minutes=issue.time_spent_minutes,
             is_archived=issue.is_archived,
             archived_at=issue.archived_at,
+            resolved_at=issue.resolved_at,
             labels=[
                 IssueLabelSummary(id=il.label.id, name=il.label.name, color=il.label.color)
                 for il in (issue.label_links or [])
@@ -554,6 +561,7 @@ class IssueService:
             created_by_id=pctx.org_ctx.user.id,
             updated_by_id=pctx.org_ctx.user.id,
         )
+        sync_issue_resolved_at(issue, target_category=init_status.category)
         self.db.add(issue)
         await self.db.flush()
 
@@ -602,6 +610,24 @@ class IssueService:
                 ),
             )
             enqueued_outbox = True
+        await enqueue_automation_outbox(
+            self.db,
+            organization_id=issue.organization_id,
+            project_id=issue.project_id,
+            event_type="ISSUE_CREATED",
+            aggregate_type="issue",
+            aggregate_id=issue.id,
+            actor_user_id=pctx.org_ctx.user.id,
+            payload={
+                "issue_id": str(issue.id),
+                "issue_key": issue.issue_key,
+                "issue_type": issue.issue_type,
+                "priority": issue.priority,
+            },
+            idempotency_key=build_automation_idempotency_key(
+                "ISSUE_CREATED", "issue", issue.id, f"v{issue.version}"
+            ),
+        )
         await self.db.flush()
 
         loaded = await self._load_issue_full(issue.id, issue.organization_id)
@@ -612,8 +638,10 @@ class IssueService:
             project_defs=project_defs,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(out.organization_id, out.project_id)
         if enqueued_outbox:
             dispatch_notification_outbox(out.organization_id)
+        dispatch_automation_outbox(out.organization_id)
         await publish_realtime_event(
             event_type="ISSUE_CREATED",
             organization_id=out.organization_id,
@@ -768,6 +796,7 @@ class IssueService:
                 await _log("STATUS_CHANGED", "status", old_status_val, to_st.status_key)
                 issue.status = to_st.status_key
                 issue.status_id = to_st.id
+                sync_issue_resolved_at(issue, target_category=to_st.category)
                 await enqueue_notification_outbox(
                     self.db,
                     organization_id=issue.organization_id,
@@ -793,6 +822,27 @@ class IssueService:
                     ),
                 )
                 outbox_events_count += 1
+                await enqueue_automation_outbox(
+                    self.db,
+                    organization_id=issue.organization_id,
+                    project_id=issue.project_id,
+                    event_type="ISSUE_STATUS_CHANGED",
+                    aggregate_type="issue",
+                    aggregate_id=issue.id,
+                    actor_user_id=actor_id,
+                    payload={
+                        "issue_id": str(issue.id),
+                        "old_status": old_status_val,
+                        "new_status": to_st.status_key,
+                    },
+                    idempotency_key=build_automation_idempotency_key(
+                        "ISSUE_STATUS_CHANGED",
+                        "issue",
+                        issue.id,
+                        f"v{issue.version + 1}",
+                        to_st.status_key,
+                    ),
+                )
         if "story_points" in payload.model_fields_set:
             await _log("ESTIMATE_CHANGED", "story_points", issue.story_points, payload.story_points)
             issue.story_points = payload.story_points
@@ -840,9 +890,50 @@ class IssueService:
                 ),
             )
             outbox_events_count += 1
+            await enqueue_automation_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                project_id=issue.project_id,
+                event_type="ISSUE_PRIORITY_CHANGED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=actor_id,
+                payload={
+                    "issue_id": str(issue.id),
+                    "old_priority": old_prio,
+                    "new_priority": payload.priority,
+                },
+                idempotency_key=build_automation_idempotency_key(
+                    "ISSUE_PRIORITY_CHANGED",
+                    "issue",
+                    issue.id,
+                    f"v{issue.version + 1}",
+                    payload.priority,
+                ),
+            )
         if "assignee_id" in payload.model_fields_set and payload.assignee_id != issue.assignee_id:
             await _log("ASSIGNEE_CHANGED", "assignee_id", issue.assignee_id, payload.assignee_id)
             issue.assignee_id = payload.assignee_id
+            await enqueue_automation_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                project_id=issue.project_id,
+                event_type="ISSUE_ASSIGNED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=actor_id,
+                payload={
+                    "issue_id": str(issue.id),
+                    "assignee_id": str(payload.assignee_id) if payload.assignee_id else None,
+                },
+                idempotency_key=build_automation_idempotency_key(
+                    "ISSUE_ASSIGNED",
+                    "issue",
+                    issue.id,
+                    f"v{issue.version + 1}",
+                    payload.assignee_id,
+                ),
+            )
             if payload.assignee_id is not None and payload.assignee_id != actor_id:
                 await enqueue_notification_outbox(
                     self.db,
@@ -905,6 +996,27 @@ class IssueService:
                 ),
             )
             outbox_events_count += 1
+            await enqueue_automation_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                project_id=issue.project_id,
+                event_type="ISSUE_DUE_DATE_CHANGED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=actor_id,
+                payload={
+                    "issue_id": str(issue.id),
+                    "old_due_date": old_due.isoformat() if old_due else None,
+                    "new_due_date": payload.due_date.isoformat() if payload.due_date else None,
+                },
+                idempotency_key=build_automation_idempotency_key(
+                    "ISSUE_DUE_DATE_CHANGED",
+                    "issue",
+                    issue.id,
+                    f"v{issue.version + 1}",
+                    payload.due_date.isoformat() if payload.due_date else None,
+                ),
+            )
         if "original_estimate_minutes" in payload.model_fields_set:
             await _log(
                 "ESTIMATE_CHANGED",
@@ -936,6 +1048,19 @@ class IssueService:
 
         issue.version += 1
         issue.updated_by_id = actor_id
+        await enqueue_automation_outbox(
+            self.db,
+            organization_id=issue.organization_id,
+            project_id=issue.project_id,
+            event_type="ISSUE_UPDATED",
+            aggregate_type="issue",
+            aggregate_id=issue.id,
+            actor_user_id=actor_id,
+            payload={"issue_id": str(issue.id), "issue_key": issue.issue_key},
+            idempotency_key=build_automation_idempotency_key(
+                "ISSUE_UPDATED", "issue", issue.id, f"v{issue.version}"
+            ),
+        )
         await self.db.flush()
         refreshed = await self._load_issue_full(issue.id, issue.organization_id)
         project_defs = await self._get_project_defs(issue.project_id)
@@ -945,8 +1070,10 @@ class IssueService:
             project_defs=project_defs,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(out.organization_id, out.project_id)
         if outbox_events_count > 0:
             dispatch_notification_outbox(out.organization_id)
+        dispatch_automation_outbox(out.organization_id)
         await publish_realtime_event(
             event_type="ISSUE_UPDATED",
             organization_id=out.organization_id,
@@ -1030,6 +1157,22 @@ class IssueService:
                     ),
                 )
                 enqueued = True
+            await enqueue_automation_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                project_id=issue.project_id,
+                event_type="ISSUE_ASSIGNED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=org_ctx.user.id,
+                payload={
+                    "issue_id": str(issue.id),
+                    "assignee_id": str(payload.assignee_id) if payload.assignee_id else None,
+                },
+                idempotency_key=build_automation_idempotency_key(
+                    "ISSUE_ASSIGNED", "issue", issue.id, f"v{issue.version}", payload.assignee_id
+                ),
+            )
             await self.db.flush()
             refreshed = await self._load_issue_full(issue.id, issue.organization_id)
             out = self._serialize_issue(
@@ -1038,8 +1181,10 @@ class IssueService:
                 project_defs=await self._get_project_defs(issue.project_id),
             )
             await self.db.commit()
+            await ReportsCache.invalidate_project_reports(out.organization_id, out.project_id)
             if enqueued:
                 dispatch_notification_outbox(out.organization_id)
+            dispatch_automation_outbox(out.organization_id)
             await publish_realtime_event(
                 event_type="ISSUE_ASSIGNED",
                 organization_id=out.organization_id,
@@ -1098,6 +1243,7 @@ class IssueService:
             old_s = issue.status
             issue.status = to_st.status_key
             issue.status_id = to_st.id
+            sync_issue_resolved_at(issue, target_category=to_st.category)
             issue.version += 1
             issue.updated_by_id = org_ctx.user.id
             await enqueue_notification_outbox(
@@ -1124,6 +1270,27 @@ class IssueService:
                     to_st.status_key,
                 ),
             )
+            await enqueue_automation_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                project_id=issue.project_id,
+                event_type="ISSUE_STATUS_CHANGED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=org_ctx.user.id,
+                payload={
+                    "issue_id": str(issue.id),
+                    "old_status": old_s,
+                    "new_status": to_st.status_key,
+                },
+                idempotency_key=build_automation_idempotency_key(
+                    "ISSUE_STATUS_CHANGED",
+                    "issue",
+                    issue.id,
+                    f"v{issue.version}",
+                    to_st.status_key,
+                ),
+            )
             await self.db.flush()
             refreshed = await self._load_issue_full(issue.id, issue.organization_id)
             out = self._serialize_issue(
@@ -1132,7 +1299,9 @@ class IssueService:
                 project_defs=await self._get_project_defs(issue.project_id),
             )
             await self.db.commit()
+            await ReportsCache.invalidate_project_reports(out.organization_id, out.project_id)
             dispatch_notification_outbox(out.organization_id)
+            dispatch_automation_outbox(out.organization_id)
             await publish_realtime_event(
                 event_type="ISSUE_STATUS_CHANGED",
                 organization_id=out.organization_id,
@@ -1193,6 +1362,7 @@ class IssueService:
                 project_defs=await self._get_project_defs(issue.project_id),
             )
             await self.db.commit()
+            await ReportsCache.invalidate_project_reports(issue.organization_id, issue.project_id)
             return out
         return self._serialize_issue(
             issue,
@@ -1230,6 +1400,7 @@ class IssueService:
                 project_defs=await self._get_project_defs(issue.project_id),
             )
             await self.db.commit()
+            await ReportsCache.invalidate_project_reports(issue.organization_id, issue.project_id)
             return out
         return self._serialize_issue(
             issue,
@@ -1429,6 +1600,9 @@ class IssueService:
             metadata={"target_issue_id": str(target_issue.id), "link_type": payload.link_type},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(source_issue.organization_id, source_issue.project_id)
+        if target_issue.project_id != source_issue.project_id:
+            await ReportsCache.invalidate_project_reports(target_issue.organization_id, target_issue.project_id)
 
         return IssueLinkRead(
             id=link.id,
@@ -1479,6 +1653,7 @@ class IssueService:
             old_value=desc_text,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(issue.organization_id, issue.project_id)
 
     # --- Issue History ---
     async def list_history(

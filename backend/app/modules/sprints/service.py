@@ -21,6 +21,7 @@ from app.modules.issues.models import (
 from app.modules.issues.service import IssueService
 from app.modules.notifications.audit import record_audit_event
 from app.modules.projects.dependencies import load_project_context
+from app.modules.reports.cache import ReportsCache
 from app.modules.sprints.models import Sprint, SprintIssue
 from app.modules.sprints.schemas import (
     SprintAllocateIssuesRequest,
@@ -298,6 +299,7 @@ class SprintService:
         )
         out = await self._build_sprint_read(sprint, hide_emails=False, include_issues=True)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
         await publish_realtime_event(
             event_type="BOARD_UPDATED",
             organization_id=org_ctx.organization.id,
@@ -333,6 +335,7 @@ class SprintService:
         await self.db.flush()
         out = await self._build_sprint_read(sprint, hide_emails=False, include_issues=True)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
         return out
 
     async def allocate_issues(
@@ -431,6 +434,7 @@ class SprintService:
             updated_count += 1
 
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
         await publish_realtime_event(
             event_type="BOARD_UPDATED",
             organization_id=org_ctx.organization.id,
@@ -546,6 +550,7 @@ class SprintService:
         )
         out = await self._build_sprint_read(sprint, hide_emails=False, include_issues=True)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
 
         await publish_realtime_event(
             event_type="SPRINT_STARTED",
@@ -722,6 +727,7 @@ class SprintService:
             completion_percent=round((completed_issues / total_issues) * 100.0, 2) if total_issues > 0 else 0.0,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
 
         await publish_realtime_event(
             event_type="SPRINT_COMPLETED",
@@ -794,6 +800,7 @@ class SprintService:
         await self.db.flush()
         out = await self._build_sprint_read(sprint, hide_emails=False, include_issues=False)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
 
         await publish_realtime_event(
             event_type="BOARD_UPDATED",

@@ -17,6 +17,7 @@ from app.integrations.storage import get_storage_backend
 from app.modules.auth.jwt_keyring import check_postgres_jwt_sync
 from app.modules.attachments.router import router as attachments_router
 from app.modules.auth.router import router as auth_router
+from app.modules.automation.router import router as automation_router
 from app.modules.boards.router import router as boards_router
 from app.modules.comments.router import router as comments_router
 from app.modules.issues.router import router as issues_router
@@ -26,6 +27,7 @@ from app.modules.notifications.router import (
 )
 from app.modules.organizations.router import router as orgs_router
 from app.modules.projects.router import router as projects_router
+from app.modules.reports.router import router as reports_router
 from app.modules.sprints.router import router as sprints_router
 from app.modules.teams.router import router as teams_router
 from app.modules.users.router import router as users_router
@@ -190,6 +192,8 @@ def create_app() -> FastAPI:
     app.include_router(comments_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(attachments_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(notifications_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(reports_router, prefix=cfg.API_V1_PREFIX)
+    app.include_router(automation_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(audit_router, prefix=cfg.API_V1_PREFIX)
     app.include_router(ws_router, prefix=cfg.API_V1_PREFIX)
 

@@ -43,6 +43,9 @@ class OrgPermission(str, Enum):
     VIEW_AUDIT_LOGS = "org:view_audit_logs"
     MANAGE_CUSTOM_FIELDS = "org:manage_custom_fields"
     TRANSFER_OWNERSHIP = "org:transfer_ownership"
+    VIEW_ORG_REPORTS = "org:view_reports"
+    EXPORT_ORG_REPORTS = "org:export_reports"
+    MANAGE_AUTOMATION = "org:manage_automation"
 
 
 class ProjectPermission(str, Enum):
@@ -69,6 +72,9 @@ class ProjectPermission(str, Enum):
     MANAGE_BOARDS = "project:manage_boards"
     INVITE_GUESTS = "project:invite_guests"
     ADMINISTER_PROJECT = "project:administer"
+    VIEW_REPORTS = "project:view_reports"
+    EXPORT_REPORTS = "project:export_reports"
+    MANAGE_AUTOMATION = "project:manage_automation"
 
 
 # Extensible central RBAC registry (ADR-008 & ADR-009)
@@ -77,6 +83,8 @@ DEFAULT_ORG_ROLE_PERMISSIONS: dict[str, set[OrgPermission]] = {
     "MEMBER": {
         OrgPermission.VIEW_ORG,
         OrgPermission.VIEW_DIRECTORY,
+        OrgPermission.VIEW_ORG_REPORTS,
+        OrgPermission.EXPORT_ORG_REPORTS,
     },
     "ORG_ADMIN": {
         OrgPermission.VIEW_ORG,
@@ -88,6 +96,9 @@ DEFAULT_ORG_ROLE_PERMISSIONS: dict[str, set[OrgPermission]] = {
         OrgPermission.CREATE_PROJECT,
         OrgPermission.VIEW_AUDIT_LOGS,
         OrgPermission.MANAGE_CUSTOM_FIELDS,
+        OrgPermission.VIEW_ORG_REPORTS,
+        OrgPermission.EXPORT_ORG_REPORTS,
+        OrgPermission.MANAGE_AUTOMATION,
     },
     "ORG_OWNER": set(OrgPermission),
 }
@@ -99,13 +110,17 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.ADD_COMMENT,  # Restricted strictly to EXTERNAL visibility on server
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
         ProjectPermission.UPLOAD_ATTACHMENT,  # Permitted only on assigned non-archived projects
+        ProjectPermission.VIEW_REPORTS,  # Strictly external non-sensitive project summaries only
         # Explicitly EXCLUDES EDIT_ISSUE, ASSIGN_ISSUE, ARCHIVE_ISSUE, VIEW_INTERNAL_COMMENTS, DELETE_ATTACHMENT,
-        # MANAGE_LABELS, MANAGE_COMPONENTS, MANAGE_CUSTOM_FIELDS, EDIT_PROJECT_SETTINGS, MANAGE_MEMBERS, ADMINISTER_PROJECT
+        # EXPORT_REPORTS, MANAGE_LABELS, MANAGE_COMPONENTS, MANAGE_CUSTOM_FIELDS, EDIT_PROJECT_SETTINGS,
+        # MANAGE_MEMBERS, ADMINISTER_PROJECT
     },
     "VIEWER": {
         ProjectPermission.VIEW_PROJECT,
         ProjectPermission.VIEW_INTERNAL_COMMENTS,
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
+        ProjectPermission.VIEW_REPORTS,
+        ProjectPermission.EXPORT_REPORTS,
         # Read-only role: cannot create, edit, assign, archive, comment, upload, delete attachments, or administer
     },
     "DEVELOPER": {
@@ -119,6 +134,8 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.ACCESS_PRIVATE_ATTACHMENTS,
         ProjectPermission.UPLOAD_ATTACHMENT,
         ProjectPermission.DELETE_ATTACHMENT,  # Own attachments unless Lead/Admin
+        ProjectPermission.VIEW_REPORTS,
+        ProjectPermission.EXPORT_REPORTS,
     },
     "PROJECT_LEAD": {
         ProjectPermission.VIEW_PROJECT,
@@ -141,6 +158,8 @@ DEFAULT_PROJECT_ROLE_PERMISSIONS: dict[str, set[ProjectPermission]] = {
         ProjectPermission.MANAGE_SPRINTS,
         ProjectPermission.MANAGE_BOARDS,
         ProjectPermission.INVITE_GUESTS,
+        ProjectPermission.VIEW_REPORTS,
+        ProjectPermission.EXPORT_REPORTS,
     },
     "PROJECT_ADMIN": set(ProjectPermission),
 }

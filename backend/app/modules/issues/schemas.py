@@ -202,6 +202,7 @@ class IssueRead(BaseModel):
     time_spent_minutes: int
     is_archived: bool
     archived_at: Optional[datetime] = None
+    resolved_at: Optional[datetime] = None
     labels: list[IssueLabelSummary] = []
     components: list[IssueComponentSummary] = []
     custom_fields: list[IssueCustomFieldValueRead] = []

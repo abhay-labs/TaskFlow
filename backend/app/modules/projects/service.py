@@ -23,6 +23,7 @@ from app.modules.organizations.models import (
 )
 from app.modules.projects.dependencies import ProjectContext, get_effective_project_permissions
 from app.modules.projects.models import Component, Label, Project, ProjectInvitation, ProjectMembership
+from app.modules.reports.cache import ReportsCache
 from app.modules.workflows.service import WorkflowService
 from app.workers.tasks import dispatch_invitation_email
 from app.modules.projects.schemas import (
@@ -161,6 +162,7 @@ class ProjectFoundationService:
         ).scalar_one()
         out = self._to_project_read(loaded, "PROJECT_ADMIN")
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(ctx.organization.id, project.id)
         return out
 
     async def list_org_projects(
@@ -320,6 +322,7 @@ class ProjectFoundationService:
         await self.db.flush()
         out = await self.get_project_detail(pctx)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(proj.organization_id, proj.id)
         return out
 
     async def archive_project(self, pctx: ProjectContext, request: Optional[Request] = None) -> ProjectRead:
@@ -341,6 +344,7 @@ class ProjectFoundationService:
             await self.db.flush()
             out = await self.get_project_detail(pctx)
             await self.db.commit()
+            await ReportsCache.invalidate_project_reports(proj.organization_id, proj.id)
             return out
         return await self.get_project_detail(pctx)
 
@@ -363,6 +367,7 @@ class ProjectFoundationService:
             await self.db.flush()
             out = await self.get_project_detail(pctx)
             await self.db.commit()
+            await ReportsCache.invalidate_project_reports(proj.organization_id, proj.id)
             return out
         return await self.get_project_detail(pctx)
 
@@ -570,6 +575,7 @@ class ProjectFoundationService:
             joined_at=loaded.joined_at,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(pctx.org_ctx.organization.id, pctx.project.id)
         return out
 
     async def update_member_role(
@@ -622,6 +628,7 @@ class ProjectFoundationService:
             metadata={"role": payload.role},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(pctx.org_ctx.organization.id, pctx.project.id)
         return ProjectMemberRead(
             id=pm.id,
             project_id=pm.project_id,
@@ -668,6 +675,7 @@ class ProjectFoundationService:
             metadata={"project_id": str(pctx.project.id), "removed_user_id": str(target_uid)},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(pctx.org_ctx.organization.id, pctx.project.id)
 
     async def create_invitation(
         self,
@@ -809,6 +817,8 @@ class ProjectFoundationService:
         ).scalar_one()
         resp = await self._link_user_to_invited_project(actor, inv, proj, request=request)
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(meta["organization_id"], permissions_changed=True)
+        await ReportsCache.invalidate_project_reports(meta["organization_id"], proj.id)
         return resp
 
     async def accept_invitation_and_register(
@@ -858,6 +868,8 @@ class ProjectFoundationService:
         )
         await self.db.flush()
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(meta["organization_id"], permissions_changed=True)
+        await ReportsCache.invalidate_project_reports(meta["organization_id"], proj.id)
         return user, access_token, refresh_token, resp
 
     async def _load_invitation_meta(self, raw_token: str) -> dict:

@@ -142,6 +142,10 @@ def _build_safe_copy(
             f"Due date updated on {issue_key}",
             f"{actor_name} updated {issue_key} due date ({new_d}).",
         )
+    if event_type == "AUTOMATION_ALERT":
+        rule_name = str(payload.get("rule_name") or "Automation Rule")[:80]
+        msg = str(payload.get("message") or f"Rule '{rule_name}' ran on {issue_key}.")[:240]
+        return (f"Automation ({issue_key}): {rule_name}", msg)
     return (f"Update on {issue_key}", f"{actor_name} updated {issue_key}.")
 
 
@@ -254,6 +258,11 @@ async def _resolve_recipients_for_outbox(
         for uid in [issue.assignee_id, issue.reporter_id]:
             if uid:
                 candidate_ids.append(uuid.UUID(str(uid)))
+    elif outbox.event_type == "AUTOMATION_ALERT":
+        for uid in payload.get("recipient_user_ids", []):
+            candidate_ids.append(uuid.UUID(str(uid)))
+        # Automation notifications intentionally deliver even if actor matches rule owner when explicitly targeted
+        return issue, project, list(dict.fromkeys(candidate_ids))
 
     # Deduplicate and exclude self-notifications for the acting user
     deduped = [

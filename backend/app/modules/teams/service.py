@@ -9,6 +9,7 @@ from app.core.exceptions import AppError, ConflictError, NotFoundError
 from app.modules.notifications.audit import record_audit_event
 from app.modules.organizations.dependencies import OrganizationContext
 from app.modules.organizations.models import OrganizationMembership
+from app.modules.reports.cache import ReportsCache
 from app.modules.teams.models import Team, TeamMember
 from app.modules.teams.schemas import (
     TeamCreateRequest,
@@ -109,6 +110,7 @@ class TeamService:
         await self.db.flush()
         detail = await self.get_team_detail(ctx, team.id)
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id)
         return detail
 
     async def get_team_detail(self, ctx: OrganizationContext, team_id: uuid.UUID) -> TeamDetailRead:
@@ -228,6 +230,7 @@ class TeamService:
         await self.db.flush()
         detail = await self.get_team_detail(ctx, team.id)
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id)
         return detail
 
     async def delete_team(
@@ -260,6 +263,7 @@ class TeamService:
             request=request,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id)
 
     async def add_member(
         self,
@@ -317,6 +321,7 @@ class TeamService:
         await self.db.flush()
         detail = await self.get_team_detail(ctx, team.id)
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id)
         return detail
 
     async def remove_member(
@@ -364,6 +369,7 @@ class TeamService:
             metadata={"removed_user_id": str(user_id)},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id)
 
     async def _ensure_eligible_org_member(
         self, org_id: uuid.UUID, user_id: uuid.UUID

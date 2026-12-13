@@ -1176,3 +1176,173 @@ async def dispatch_notification_email_jobs(
                 job.get("delivery_log_id"),
                 type(exc).__name__,
             )
+
+
+# --- Stage 7D: Automation Outbox Worker & Least-Privilege Recovery ---
+
+
+async def execute_automation_outbox_for_org(
+    organization_id: str,
+    *,
+    outbox_id: Optional[str] = None,
+    batch_size: int = 25,
+    stale_lock_seconds: Optional[int] = None,
+    max_attempts: Optional[int] = None,
+    database_url: str | None = None,
+) -> dict:
+    """Process due automation outbox events for one organization inside explicit RLS tenant context."""
+    from app.modules.automation.executor import process_automation_outbox_batch
+
+    parsed_org_id = uuid.UUID(str(organization_id))
+    parsed_outbox_id = uuid.UUID(str(outbox_id)) if outbox_id else None
+    settings = get_settings()
+    target_url = database_url or settings.DATABASE_URL
+    task_engine = create_async_engine(target_url, poolclass=NullPool)
+    session_factory = async_sessionmaker(bind=task_engine, class_=AsyncSession, expire_on_commit=False)
+
+    try:
+        async with session_factory() as session:
+            try:
+                await set_tenant_context(session, parsed_org_id)
+                res = await process_automation_outbox_batch(
+                    session,
+                    organization_id=parsed_org_id,
+                    outbox_id=parsed_outbox_id,
+                    batch_size=batch_size,
+                    stale_lock_seconds=stale_lock_seconds,
+                    max_attempts=max_attempts,
+                )
+            finally:
+                if session.in_transaction():
+                    await clear_tenant_context(session)
+    finally:
+        await task_engine.dispose()
+
+    if res.get("has_downstream_notif"):
+        dispatch_notification_outbox(parsed_org_id)
+    if res.get("has_downstream_auto"):
+        dispatch_automation_outbox(parsed_org_id)
+    return res
+
+
+async def execute_automation_recovery_sweep(
+    *,
+    stale_lock_seconds: Optional[int] = None,
+    batch_size: int = 25,
+    max_attempts: Optional[int] = None,
+    app_db_url: str | None = None,
+    sa_db_url: str | None = None,
+) -> dict:
+    """Discover pending org UUIDs safely via `taskflow_superadmin` and process under `taskflow_app` RLS."""
+    settings = get_settings()
+    lease_secs = (
+        stale_lock_seconds
+        if stale_lock_seconds is not None
+        else settings.AUTOMATION_PROCESSING_LEASE_SECONDS
+    )
+    stale_cutoff = utc_now() - timedelta(seconds=lease_secs)
+    org_ids: list[uuid.UUID] = []
+
+    if sa_db_url:
+        sa_engine = create_async_engine(sa_db_url, poolclass=NullPool)
+        sa_factory = async_sessionmaker(bind=sa_engine, class_=AsyncSession, expire_on_commit=False)
+        try:
+            async with sa_factory() as sa_session:
+                org_ids = list(
+                    (
+                        await sa_session.execute(
+                            text(
+                                "SELECT organization_id "
+                                "FROM public.tf_worker_pending_automation_orgs(:cutoff)"
+                            ),
+                            {"cutoff": stale_cutoff},
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+        finally:
+            await sa_engine.dispose()
+    else:
+        if not settings.SUPERADMIN_DATABASE_URL:
+            raise RuntimeError(
+                "SUPERADMIN_DATABASE_URL is required for automation recovery org discovery"
+            )
+        async with superadmin_session_scope() as sa_session:
+            org_ids = list(
+                (
+                    await sa_session.execute(
+                        text(
+                            "SELECT organization_id "
+                            "FROM public.tf_worker_pending_automation_orgs(:cutoff)"
+                        ),
+                        {"cutoff": stale_cutoff},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+
+    org_results: list[dict] = []
+    for oid in org_ids:
+        res = await execute_automation_outbox_for_org(
+            str(oid),
+            batch_size=batch_size,
+            stale_lock_seconds=lease_secs,
+            max_attempts=max_attempts,
+            database_url=app_db_url,
+        )
+        org_results.append(res)
+
+    return {
+        "discovered_orgs": len(org_ids),
+        "processed_total": sum(len(r["processed_ids"]) for r in org_results),
+        "executions_created": sum(r["executions_created"] for r in org_results),
+        "results": org_results,
+    }
+
+
+@celery_app.task(
+    name="taskflow.automation.process_org_outbox",
+    bind=True,
+    max_retries=5,
+    default_retry_delay=10,
+)
+def process_org_automation_outbox_task(
+    self, organization_id: str, outbox_id: Optional[str] = None
+) -> dict:
+    """Celery task dispatching pending automation outbox items for an organization."""
+    try:
+        return asyncio.run(
+            execute_automation_outbox_for_org(organization_id, outbox_id=outbox_id)
+        )
+    except Exception as exc:
+        if self.request.retries >= self.max_retries:
+            logger.error("Automation outbox dispatch failed permanently for org=%s: %s", organization_id, exc)
+            raise
+        raise self.retry(exc=exc, countdown=min(300, 10 * (2**self.request.retries)))
+
+
+@celery_app.task(name="taskflow.automation.recover_outbox")
+def recover_pending_automation_outbox_task() -> dict:
+    """Periodic Celery Beat task recovering pending, failed, and expired automation outbox leases."""
+    return asyncio.run(execute_automation_recovery_sweep())
+
+
+def dispatch_automation_outbox(
+    organization_id: uuid.UUID | str, outbox_id: Optional[uuid.UUID | str] = None
+) -> None:
+    """Best-effort enqueue onto `automation` queue; outbox table guarantees recovery on outage."""
+    if get_settings().APP_ENV == "test":
+        return
+    try:
+        process_org_automation_outbox_task.delay(
+            str(organization_id),
+            outbox_id=str(outbox_id) if outbox_id else None,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Unable to enqueue automation outbox org=%s (persisted for recovery): %s",
+            organization_id,
+            type(exc).__name__,
+        )

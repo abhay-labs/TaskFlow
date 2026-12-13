@@ -22,7 +22,11 @@ from app.modules.notifications.outbox import (
     build_outbox_idempotency_key,
     enqueue_notification_outbox,
 )
-from app.workers.tasks import dispatch_notification_outbox
+from app.modules.automation.outbox import (
+    build_automation_idempotency_key,
+    enqueue_automation_outbox,
+)
+from app.workers.tasks import dispatch_automation_outbox, dispatch_notification_outbox
 from app.modules.issues.models import Issue
 from app.modules.organizations.dependencies import OrganizationContext
 from app.modules.projects.dependencies import ProjectContext, load_project_context
@@ -453,9 +457,27 @@ class CommentService:
                 )
                 enqueued_outbox = True
 
+        await enqueue_automation_outbox(
+            self.db,
+            organization_id=org_ctx.organization.id,
+            project_id=issue.project_id,
+            event_type="COMMENT_CREATED",
+            aggregate_type="issue_comment",
+            aggregate_id=comment.id,
+            actor_user_id=org_ctx.user.id,
+            payload={
+                "issue_id": str(issue.id),
+                "comment_id": str(comment.id),
+                "comment_visibility": visibility,
+            },
+            idempotency_key=build_automation_idempotency_key(
+                "COMMENT_CREATED", "issue_comment", comment.id
+            ),
+        )
         await self.db.commit()
         if enqueued_outbox:
             dispatch_notification_outbox(org_ctx.organization.id)
+        dispatch_automation_outbox(org_ctx.organization.id)
 
         await publish_realtime_event(
             event_type=history_event,

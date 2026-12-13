@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  BarChart3,
   CheckCircle2,
   Clock,
   FolderKanban,
@@ -9,6 +10,7 @@ import {
   ListTodo,
   Settings,
   Users,
+  Zap,
 } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { IssuePriorityBadge, IssueStatusBadge, IssueTypeBadge } from "@/components/common/IssueBadges";
@@ -105,6 +107,22 @@ export function ProjectDetailPage() {
               Agile Boards
             </Button>
           </Link>
+          {project.my_permissions.includes("project:view_reports") && (
+            <Link to={`/projects/${project.id}/reports?org=${encodeURIComponent(orgId)}`}>
+              <Button size="sm" variant="outline">
+                <BarChart3 className="h-4 w-4" />
+                Analytics
+              </Button>
+            </Link>
+          )}
+          {project.my_permissions.includes("project:manage_automation") && (
+            <Link to={`/projects/${project.id}/automation?org=${encodeURIComponent(orgId)}`}>
+              <Button size="sm" variant="outline">
+                <Zap className="h-4 w-4" />
+                Automation
+              </Button>
+            </Link>
+          )}
           <Link to={`/projects/${project.id}/workflows?org=${encodeURIComponent(orgId)}`}>
             <Button size="sm" variant="outline">
               <GitMerge className="h-4 w-4" />

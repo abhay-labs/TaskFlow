@@ -248,6 +248,21 @@ class Settings(BaseSettings):
 
     # Automation Guardrails
     AUTOMATION_MAX_DEPTH: int = 3
+    AUTOMATION_MAX_RETRIES: int = 3
+    AUTOMATION_PROCESSING_LEASE_SECONDS: int = 120
+    AUTOMATION_PROJECT_RATE_LIMIT_PER_MIN: int = 100
+    AUTOMATION_ISSUE_WINDOW_LIMIT: int = 20
+
+    @model_validator(mode="after")
+    def validate_automation_lease(self) -> "Settings":
+        # Must strictly exceed Celery hard task_time_limit (45s) + 15s safety margin
+        if self.AUTOMATION_PROCESSING_LEASE_SECONDS <= 60:
+            raise ValueError(
+                "AUTOMATION_PROCESSING_LEASE_SECONDS must be greater than 60 (Celery hard limit + safety margin)"
+            )
+        if self.AUTOMATION_MAX_DEPTH < 1 or self.AUTOMATION_MAX_DEPTH > 10:
+            raise ValueError("AUTOMATION_MAX_DEPTH must be between 1 and 10")
+        return self
 
     @property
     def effective_from_name(self) -> str:

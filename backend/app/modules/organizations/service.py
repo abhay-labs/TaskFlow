@@ -41,6 +41,7 @@ from app.modules.organizations.schemas import (
     RoleMatrixEntry,
 )
 from app.modules.projects.models import ProjectMembership
+from app.modules.reports.cache import ReportsCache
 from app.modules.teams.models import Team, TeamMember
 from app.workers.tasks import dispatch_invitation_email
 
@@ -320,6 +321,7 @@ class OrganizationService:
         assert loaded is not None
         out = self._to_member_read(loaded)
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id, permissions_changed=True)
         return out
 
     async def update_member(
@@ -381,6 +383,7 @@ class OrganizationService:
         assert loaded is not None
         out = self._to_member_read(loaded)
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id, permissions_changed=True)
         return out
 
     async def remove_member(
@@ -423,6 +426,7 @@ class OrganizationService:
             metadata={"removed_user_id": str(target_user_id)},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id, permissions_changed=True)
 
     async def transfer_ownership(
         self,
@@ -469,6 +473,7 @@ class OrganizationService:
             metadata={"new_owner_user_id": str(new_owner_user_id)},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(ctx.organization.id, permissions_changed=True)
 
     async def create_invitation(
         self,
@@ -661,6 +666,7 @@ class OrganizationService:
             metadata={"role": inv.role},
         )
         await self.db.commit()
+        await ReportsCache.invalidate_org_reports(org_id, permissions_changed=True)
         return AcceptOrgInviteResponse(
             message="Organization invitation accepted",
             organization_id=org_id,

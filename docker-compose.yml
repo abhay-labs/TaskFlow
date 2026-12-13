@@ -203,7 +203,7 @@ services:
       dockerfile: Dockerfile
     container_name: taskflow_celery_worker
     profiles: ["core"]
-    command: celery -A app.workers.celery_app worker --beat --schedule /var/lib/celery/celerybeat-schedule --loglevel=info --concurrency=2 -Q celery,notifications,email,file_cleanup
+    command: celery -A app.workers.celery_app worker --beat --schedule /var/lib/celery/celerybeat-schedule --loglevel=info --concurrency=2 -Q celery,notifications,email,file_cleanup,automation
     env_file:
       - .env.development
     environment:

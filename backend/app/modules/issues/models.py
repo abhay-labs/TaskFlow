@@ -44,6 +44,15 @@ class Issue(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Index("ix_issues_project_due", "project_id", "due_date"),
         Index("ix_issues_project_updated", "project_id", "updated_at"),
         Index("ix_issues_project_sprint_rank", "project_id", "sprint_id", "rank_order"),
+        Index(
+            "ix_issues_org_proj_active_created",
+            "organization_id",
+            "project_id",
+            "deleted_at",
+            "is_archived",
+            "created_at",
+        ),
+        Index("ix_issues_org_proj_resolved", "organization_id", "project_id", "resolved_at"),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -108,6 +117,7 @@ class Issue(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     archived_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_by_id: Mapped[uuid.UUID] = mapped_column(

@@ -27,11 +27,16 @@ from app.modules.boards.schemas import (
     BoardWarningRead,
 )
 from app.modules.issues.history import record_issue_history
+from app.modules.issues.resolution import sync_issue_resolved_at
 from app.modules.notifications.outbox import (
     build_outbox_idempotency_key,
     enqueue_notification_outbox,
 )
-from app.workers.tasks import dispatch_notification_outbox
+from app.modules.automation.outbox import (
+    build_automation_idempotency_key,
+    enqueue_automation_outbox,
+)
+from app.workers.tasks import dispatch_automation_outbox, dispatch_notification_outbox
 from app.modules.issues.models import (
     Issue,
     IssueComponent,
@@ -41,6 +46,7 @@ from app.modules.issues.models import (
 from app.modules.issues.service import IssueService
 from app.modules.notifications.audit import record_audit_event
 from app.modules.projects.dependencies import ProjectContext, load_project_context
+from app.modules.reports.cache import ReportsCache
 from app.modules.projects.models import Project, ProjectMembership
 from app.modules.sprints.models import Sprint
 from app.modules.workflows.models import WorkflowStatus
@@ -264,6 +270,7 @@ class BoardService:
         loaded = await self._load_board(board.id, pctx.org_ctx.organization.id)
         out = self._to_board_read(loaded)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(pctx.org_ctx.organization.id, pctx.project.id)
         await publish_realtime_event(
             event_type="BOARD_UPDATED",
             organization_id=pctx.org_ctx.organization.id,
@@ -341,6 +348,7 @@ class BoardService:
         loaded = await self._load_board(board.id, org_ctx.organization.id)
         out = self._to_board_read(loaded)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, board.project_id)
         await publish_realtime_event(
             event_type="BOARD_UPDATED",
             organization_id=org_ctx.organization.id,
@@ -361,6 +369,7 @@ class BoardService:
         loaded = await self._load_board(board.id, org_ctx.organization.id)
         out = self._to_board_read(loaded)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, board.project_id)
         return out
 
     # --- Columns ---
@@ -550,6 +559,7 @@ class BoardService:
             joined_at=loaded.joined_at,
         )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, board.project_id)
         return out
 
     async def remove_member(self, org_ctx, board_id: uuid.UUID, user_id: uuid.UUID) -> None:
@@ -567,6 +577,7 @@ class BoardService:
             raise NotFoundError("Board membership not found", code="board_member_not_found")
         await self.db.delete(mem)
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, board.project_id)
 
     # --- Board View + Soft WIP Evaluation ---
     @staticmethod
@@ -904,6 +915,7 @@ class BoardService:
             )
             issue.status = to_st.status_key
             issue.status_id = to_st.id
+            sync_issue_resolved_at(issue, target_category=to_st.category)
             await record_issue_history(
                 self.db,
                 organization_id=issue.organization_id,
@@ -1027,9 +1039,29 @@ class BoardService:
             hide_emails=(pctx.effective_role == "GUEST"),
             project_defs=project_defs,
         )
+        if status_changed:
+            await enqueue_automation_outbox(
+                self.db,
+                organization_id=issue.organization_id,
+                project_id=issue.project_id,
+                event_type="ISSUE_STATUS_CHANGED",
+                aggregate_type="issue",
+                aggregate_id=issue.id,
+                actor_user_id=org_ctx.user.id,
+                payload={
+                    "issue_id": str(issue.id),
+                    "old_status": old_status,
+                    "new_status": issue.status,
+                },
+                idempotency_key=build_automation_idempotency_key(
+                    "ISSUE_STATUS_CHANGED", "issue", issue.id, f"v{issue.version}", issue.status
+                ),
+            )
         await self.db.commit()
+        await ReportsCache.invalidate_project_reports(org_ctx.organization.id, pctx.project.id)
         if status_changed:
             dispatch_notification_outbox(org_ctx.organization.id)
+            dispatch_automation_outbox(org_ctx.organization.id)
 
         vis = "INTERNAL" if board.visibility != "PROJECT" else "EXTERNAL"
         await publish_realtime_event(

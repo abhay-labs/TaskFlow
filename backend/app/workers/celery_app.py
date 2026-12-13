@@ -25,6 +25,7 @@ celery_app.conf.update(
         "taskflow.notifications.*": {"queue": "notifications"},
         "taskflow.email.*": {"queue": "email"},
         "taskflow.files.*": {"queue": "file_cleanup"},
+        "taskflow.automation.*": {"queue": "automation"},
     },
     beat_schedule={
         "recover-notification-outbox-every-30s": {
@@ -34,6 +35,10 @@ celery_app.conf.update(
         "recover-email-delivery-logs-every-60s": {
             "task": "taskflow.email.recover_pending",
             "schedule": 60.0,
+        },
+        "recover-automation-outbox-every-30s": {
+            "task": "taskflow.automation.recover_outbox",
+            "schedule": 30.0,
         },
     },
 )

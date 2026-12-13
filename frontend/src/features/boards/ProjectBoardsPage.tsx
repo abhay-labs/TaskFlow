@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, GitMerge, Kanban, Plus, Radio } from "lucide-react";
+import { ArrowLeft, BarChart3, GitMerge, Kanban, Plus, Radio } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -159,6 +159,16 @@ export function ProjectBoardsPage() {
             <Button size="sm" variant="outline">
               <GitMerge className="mr-1.5 h-4 w-4" />
               Workflows
+            </Button>
+          </Link>
+          <Link
+            to={`/projects/${projectId}/reports?org=${encodeURIComponent(orgId)}&tab=sprints${
+              activeBoard ? `&boardId=${encodeURIComponent(activeBoard.id)}` : ""
+            }`}
+          >
+            <Button size="sm" variant="outline">
+              <BarChart3 className="mr-1.5 h-4 w-4" />
+              Sprint Analytics
             </Button>
           </Link>
           {canManageBoards && (

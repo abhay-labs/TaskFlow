@@ -13,6 +13,7 @@ NotificationEventTypeLiteral = Literal[
     "ISSUE_STATUS_CHANGED",
     "ISSUE_PRIORITY_CHANGED",
     "ISSUE_DUE_DATE_CHANGED",
+    "AUTOMATION_ALERT",
 ]
 
 

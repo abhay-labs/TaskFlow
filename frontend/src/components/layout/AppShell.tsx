@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  BarChart3,
   Bell,
   Building2,
   CheckSquare,
@@ -16,6 +17,7 @@ import {
   UserCheck,
   Users,
   UsersRound,
+  Zap,
 } from "lucide-react";
 import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
 import { NotificationBell } from "@/components/layout/NotificationBell";
@@ -59,6 +61,18 @@ export function AppShell() {
         { to: "/overview", label: "Organization", icon: Building2, visible: true },
         { to: "/projects", label: "Projects", icon: FolderKanban, visible: true },
         { to: "/my-issues", label: "My Issues", icon: CheckSquare, visible: true },
+        {
+          to: "/reports",
+          label: "Reports",
+          icon: BarChart3,
+          visible: hasOrgPermission("org:view_reports"),
+        },
+        {
+          to: "/automation",
+          label: "Automation",
+          icon: Zap,
+          visible: hasOrgPermission("org:manage_automation"),
+        },
         { to: "/notifications", label: "Notifications", icon: Bell, visible: true },
         {
           to: "/teams",

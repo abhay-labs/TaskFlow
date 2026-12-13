@@ -175,6 +175,11 @@ def render_notification_email(
         subject = f"[TaskFlow] {issue_key} due date updated"
         headline = f"{safe_actor} updated the due date on {issue_key}."
         detail_rows.append(("Due Date", new_d))
+    elif event_type == "AUTOMATION_ALERT":
+        rule_name = str(ctx.get("rule_name") or "Automation Rule")[:80]
+        msg = str(ctx.get("message") or f"Automation rule executed on {issue_key}.")[:240]
+        subject = f"[TaskFlow] Automation alert for {issue_key}"
+        headline = f"Automation '{html.escape(rule_name)}': {html.escape(msg)}"
     else:
         subject = f"[TaskFlow] Update on {issue_key}"
         headline = f"{safe_actor} updated {issue_key}."

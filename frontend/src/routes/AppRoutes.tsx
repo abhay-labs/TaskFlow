@@ -3,6 +3,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AuditLogsPage } from "@/features/administration/AuditLogsPage";
 import { AdminUsersPage } from "@/features/administration/AdminUsersPage";
 import { RolesPermissionsPage } from "@/features/administration/RolesPermissionsPage";
+import { AutomationRulesPage } from "@/features/automation/AutomationRulesPage";
 import { useAuth } from "@/features/auth/AuthContext";
 import { ForgotPasswordPage } from "@/features/auth/ForgotPasswordPage";
 import { LoginPage } from "@/features/auth/LoginPage";
@@ -25,6 +26,8 @@ import { MyIssuesPage } from "@/features/issues/MyIssuesPage";
 import { ProjectIssuesPage } from "@/features/issues/ProjectIssuesPage";
 import { NotificationPreferencesPage } from "@/features/notifications/NotificationPreferencesPage";
 import { NotificationsPage } from "@/features/notifications/NotificationsPage";
+import { OrgAnalyticsDashboardPage } from "@/features/reports/OrgAnalyticsDashboardPage";
+import { ProjectAnalyticsDashboardPage } from "@/features/reports/ProjectAnalyticsDashboardPage";
 import { ProfileSessionsPage } from "@/features/settings/ProfileSessionsPage";
 import { TeamDetailPage } from "@/features/teams/TeamDetailPage";
 import { TeamsPage } from "@/features/teams/TeamsPage";
@@ -67,6 +70,8 @@ export function AppRoutesSwitch() {
           <Route path="/projects/:projectId/workflows" element={<WorkflowSettingsPage />} />
           <Route path="/projects/:projectId/issues" element={<ProjectIssuesPage />} />
           <Route path="/projects/:projectId/issues/:issueId" element={<IssueDetailPage />} />
+          <Route path="/projects/:projectId/reports" element={<ProjectAnalyticsDashboardPage />} />
+          <Route path="/projects/:projectId/automation" element={<AutomationRulesPage />} />
           <Route path="/projects/:projectId/settings" element={<ProjectSettingsPage />} />
 
           <Route element={<ProtectedRoute disallowGuest />}>
@@ -79,6 +84,14 @@ export function AppRoutesSwitch() {
             <Route path="/teams" element={<TeamsPage />} />
             <Route path="/teams/:teamId" element={<TeamDetailPage />} />
             <Route path="/members" element={<MembersPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute disallowGuest requiredPermission="org:view_reports" />}>
+            <Route path="/reports" element={<OrgAnalyticsDashboardPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute disallowGuest requiredPermission="org:manage_automation" />}>
+            <Route path="/automation" element={<AutomationRulesPage />} />
           </Route>
 
           <Route element={<ProtectedRoute disallowGuest requiredPermission="org:manage_members" />}>
