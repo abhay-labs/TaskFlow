@@ -111,7 +111,7 @@ export function OrgAnalyticsDashboardPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 rounded-lg border bg-white p-1">
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-1">
           {[
             { id: "overview" as const, label: "Overview & Trends" },
             { id: "cycle" as const, label: "Cycle & Lead Time" },
@@ -121,10 +121,10 @@ export function OrgAnalyticsDashboardPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 tab === item.id
-                  ? "bg-primary text-primary-foreground"
-                  : "text-slate-600 hover:bg-slate-100"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               {item.label}
@@ -155,14 +155,14 @@ export function OrgAnalyticsDashboardPage() {
       />
 
       {exportErr && (
-        <Card className="border-rose-200 bg-rose-50/50">
-          <CardContent className="py-3 text-xs text-rose-700">{exportErr}</CardContent>
+        <Card className="border-destructive/30 bg-destructive/10">
+          <CardContent className="py-3 text-xs text-destructive">{exportErr}</CardContent>
         </Card>
       )}
 
       {dashError && (
-        <Card className="border-rose-200 bg-rose-50/50">
-          <CardContent className="py-4 text-sm text-rose-700">
+        <Card className="border-destructive/30 bg-destructive/10">
+          <CardContent className="py-4 text-sm text-destructive">
             {dashErrObj instanceof Error ? dashErrObj.message : "Failed to load analytics."}
           </CardContent>
         </Card>
@@ -233,8 +233,8 @@ export function OrgAnalyticsDashboardPage() {
                                 </td>
                                 <td className="py-2 pr-3 font-mono">{proj.total_issues}</td>
                                 <td className="py-2 pr-3 font-mono">{proj.open_issues}</td>
-                                <td className="py-2 pr-3 font-mono text-emerald-700">{proj.done_issues}</td>
-                                <td className={`py-2 pr-3 font-mono ${proj.overdue_issues > 0 ? "font-semibold text-rose-600" : ""}`}>
+                                <td className="py-2 pr-3 font-mono text-emerald-700 dark:text-emerald-400">{proj.done_issues}</td>
+                                <td className={`py-2 pr-3 font-mono ${proj.overdue_issues > 0 ? "font-semibold text-destructive" : ""}`}>
                                   {proj.overdue_issues}
                                 </td>
                                 <td className="py-2 font-mono">{proj.completion_rate_percent}%</td>

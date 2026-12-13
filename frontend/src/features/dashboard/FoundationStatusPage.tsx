@@ -1,19 +1,17 @@
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, Database, HardDrive, Loader2, RefreshCw, Server, XCircle } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/feedback";
 import { foundationService } from "@/services/foundation-service";
 
 function StatusBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium ${
-        ok ? "bg-emerald-500/15 text-emerald-700" : "bg-rose-500/15 text-rose-700"
-      }`}
-    >
+    <Badge variant={ok ? "success" : "destructive"}>
       {ok ? <CheckCircle2 className="h-3.5 w-3.5" /> : <XCircle className="h-3.5 w-3.5" />}
       {label}
-    </span>
+    </Badge>
   );
 }
 
@@ -41,18 +39,16 @@ export function FoundationStatusPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">System Connectivity & Readiness</h1>
-          <p className="text-sm text-muted-foreground">
-            Live verification of React frontend, FastAPI backend, PostgreSQL, Redis, and MinIO S3 storage.
-          </p>
-        </div>
-        <Button variant="outline" size="sm" onClick={refetchAll}>
-          <RefreshCw className="h-3.5 w-3.5" />
-          Re-check
-        </Button>
-      </div>
+      <PageHeader
+        title="System Connectivity & Readiness"
+        description="Live verification of React frontend, FastAPI backend, PostgreSQL, Redis, and MinIO S3 storage."
+        actions={
+          <Button variant="outline" size="sm" onClick={refetchAll}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Re-check
+          </Button>
+        }
+      />
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
@@ -62,7 +58,7 @@ export function FoundationStatusPage() {
               FastAPI Backend
             </CardTitle>
             {liveQuery.isLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             ) : (
               <StatusBadge
                 ok={liveQuery.data?.data.status === "alive"}
@@ -83,7 +79,7 @@ export function FoundationStatusPage() {
               PostgreSQL & Redis
             </CardTitle>
             {readyQuery.isLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             ) : (
               <StatusBadge
                 ok={
@@ -112,7 +108,7 @@ export function FoundationStatusPage() {
               Object Storage (MinIO)
             </CardTitle>
             {readyQuery.isLoading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
             ) : (
               <StatusBadge
                 ok={readyQuery.data?.data.checks.storage === "ok"}

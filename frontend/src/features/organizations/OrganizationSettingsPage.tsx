@@ -111,7 +111,7 @@ export function OrganizationSettingsPage() {
         </div>
       )}
       {feedback && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
           {feedback}
         </div>
       )}
@@ -171,7 +171,7 @@ export function OrganizationSettingsPage() {
       </Card>
 
       {(activeRole === "ORG_OWNER" || isSuperAdmin) && (
-        <Card className="border-amber-200">
+        <Card className="border-amber-200 dark:border-amber-800/70">
           <CardHeader>
             <CardTitle className="text-base">Transfer Organization Ownership</CardTitle>
           </CardHeader>
@@ -183,7 +183,7 @@ export function OrganizationSettingsPage() {
               <select
                 value={newOwnerUserId}
                 onChange={(e) => setNewOwnerUserId(e.target.value)}
-                className="min-w-[240px] rounded-md border border-input bg-background px-3 py-1.5 text-sm"
+                className="min-w-[240px] rounded-md border border-input bg-card px-3 py-1.5 text-sm text-foreground"
               >
                 <option value="">Select eligible member...</option>
                 {eligibleOwners.map((m) => (

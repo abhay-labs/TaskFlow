@@ -17,6 +17,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { IssuePriorityBadge, IssueTypeBadge } from "@/components/common/IssueBadges";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -53,18 +54,21 @@ function IssueCardContent({
 }) {
   return (
     <div
-      className={`rounded-md border bg-white p-3 shadow-sm transition ${
-        isDragging ? "ring-2 ring-primary/50 shadow-lg" : "hover:border-slate-300"
+      className={`rounded-lg border border-border bg-card p-3.5 text-card-foreground shadow-xs transition ${
+        isDragging ? "ring-2 ring-primary/50 shadow-lg" : "hover:border-primary/40"
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        <Link
-          to={`/projects/${projectId}/issues/${issue.id}?org=${encodeURIComponent(orgId)}`}
-          className="font-mono text-xs font-semibold text-primary hover:underline"
-          onPointerDown={(e) => e.stopPropagation()}
-        >
-          {issue.issue_key}
-        </Link>
+        <div className="flex items-center gap-1.5">
+          <IssueTypeBadge type={issue.issue_type} />
+          <Link
+            to={`/projects/${projectId}/issues/${issue.id}?org=${encodeURIComponent(orgId)}`}
+            className="font-mono text-xs font-semibold text-primary hover:underline"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {issue.issue_key}
+          </Link>
+        </div>
         <div className="flex items-center gap-1">
           {issue.story_points != null && (
             <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
@@ -74,10 +78,26 @@ function IssueCardContent({
           <IssuePriorityBadge priority={issue.priority} />
         </div>
       </div>
-      <p className="mt-1.5 line-clamp-2 text-sm font-medium text-slate-900">{issue.summary}</p>
-      <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-muted-foreground">
-        <IssueTypeBadge type={issue.issue_type} />
-        <span className="truncate">{issue.assignee?.full_name || "Unassigned"}</span>
+      <p className="mt-2 line-clamp-2 text-sm font-medium leading-snug text-foreground">
+        {issue.summary}
+      </p>
+      {issue.labels.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {issue.labels.slice(0, 2).map((lbl) => (
+            <span
+              key={lbl.id}
+              className="rounded border border-border bg-muted/60 px-1.5 py-0 text-[10px] font-medium text-muted-foreground"
+            >
+              {lbl.name}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+        <span className="truncate text-[11px]">
+          {issue.assignee?.full_name || "Unassigned"}
+        </span>
+        {issue.assignee?.full_name && <Avatar name={issue.assignee.full_name} size="xs" />}
       </div>
     </div>
   );
@@ -137,13 +157,15 @@ function KanbanColumnContainer({
     <div
       ref={setNodeRef}
       data-testid={`kanban-col-${colData.column.name}`}
-      className={`flex min-h-[420px] min-w-[270px] flex-1 flex-col rounded-lg border p-3 transition ${
-        isOver ? "border-primary bg-primary/5" : "border-slate-200 bg-slate-50/70"
+      className={`flex min-h-[420px] min-w-[275px] flex-1 flex-col rounded-xl border p-3 transition ${
+        isOver ? "border-primary bg-primary/5" : "border-border bg-muted/40"
       }`}
     >
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-slate-900">{colData.column.name}</h3>
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
+            {colData.column.name}
+          </h3>
           <Badge variant={colData.wip_exceeded ? "destructive" : "secondary"}>
             {colData.issue_count}
             {colData.column.wip_limit != null ? ` / ${colData.column.wip_limit}` : ""}
@@ -151,7 +173,7 @@ function KanbanColumnContainer({
         </div>
         {colData.wip_exceeded && (
           <span
-            className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+            className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:bg-amber-950/70 dark:text-amber-300"
             title="Soft WIP limit exceeded"
           >
             <AlertTriangle className="h-3 w-3" />
@@ -166,7 +188,7 @@ function KanbanColumnContainer({
       >
         <div className="flex flex-1 flex-col gap-2.5">
           {colData.issues.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center rounded-md border border-dashed border-slate-200 p-4 text-xs text-muted-foreground">
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border p-4 text-xs text-muted-foreground">
               Drop issues here
             </div>
           ) : (
@@ -183,7 +205,7 @@ function KanbanColumnContainer({
                     <button
                       type="button"
                       onClick={() => onQuickStatusMove(issue, "next")}
-                      className="text-[10px] text-slate-500 hover:text-primary"
+                      className="text-[10px] font-medium text-muted-foreground hover:text-primary"
                     >
                       Advance →
                     </button>
@@ -455,7 +477,7 @@ export function KanbanBoardView({
   if (isError || !boardState) {
     return (
       <Card>
-        <CardContent className="py-8 text-sm text-rose-700">
+        <CardContent className="py-8 text-sm text-destructive">
           {error instanceof Error ? error.message : "Board unavailable."}
         </CardContent>
       </Card>
@@ -480,7 +502,7 @@ export function KanbanBoardView({
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
@@ -493,7 +515,7 @@ export function KanbanBoardView({
           </div>
           <select
             aria-label="Filter by type"
-            className="h-8 rounded-md border bg-white px-2 text-xs"
+            className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground"
             value={filters.issue_type || ""}
             onChange={(e) =>
               setFilters((f) => ({ ...f, issue_type: (e.target.value as IssueType) || "" }))
@@ -507,7 +529,7 @@ export function KanbanBoardView({
           </select>
           <select
             aria-label="Filter by priority"
-            className="h-8 rounded-md border bg-white px-2 text-xs"
+            className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground"
             value={filters.priority || ""}
             onChange={(e) =>
               setFilters((f) => ({ ...f, priority: (e.target.value as IssuePriority) || "" }))
@@ -521,27 +543,52 @@ export function KanbanBoardView({
             <option value="LOWEST">LOWEST</option>
           </select>
           {canViewMembers && members.length > 0 && (
-            <select
-              aria-label="Filter by assignee"
-              className="h-8 rounded-md border bg-white px-2 text-xs"
-              value={filters.assignee_id || ""}
-              onChange={(e) =>
-                setFilters((f) => ({ ...f, assignee_id: e.target.value || undefined }))
-              }
-            >
-              <option value="">All assignees</option>
-              {members.map((m) => (
-                <option key={m.user_id} value={m.user_id}>
-                  {m.full_name}
-                </option>
-              ))}
-            </select>
+            <>
+              <div className="hidden items-center -space-x-1 pl-1 sm:flex">
+                {members.slice(0, 5).map((m) => {
+                  const selected = filters.assignee_id === m.user_id;
+                  return (
+                    <button
+                      key={m.user_id}
+                      type="button"
+                      title={`Filter by ${m.full_name}`}
+                      onClick={() =>
+                        setFilters((f) => ({
+                          ...f,
+                          assignee_id: selected ? undefined : m.user_id,
+                        }))
+                      }
+                      className={`rounded-full transition ${
+                        selected ? "ring-2 ring-primary ring-offset-1" : "hover:scale-105"
+                      }`}
+                    >
+                      <Avatar name={m.full_name} size="xs" />
+                    </button>
+                  );
+                })}
+              </div>
+              <select
+                aria-label="Filter by assignee"
+                className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground"
+                value={filters.assignee_id || ""}
+                onChange={(e) =>
+                  setFilters((f) => ({ ...f, assignee_id: e.target.value || undefined }))
+                }
+              >
+                <option value="">All assignees</option>
+                {members.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.full_name}
+                  </option>
+                ))}
+              </select>
+            </>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           {boardState.active_sprint && (
-            <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800">
+            <Badge variant="success">
               Active Sprint: {boardState.active_sprint.name}
             </Badge>
           )}
@@ -564,9 +611,9 @@ export function KanbanBoardView({
       {warnings.length > 0 && (
         <div
           data-testid="wip-warning-banner"
-          className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+          className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-200"
         >
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           <div>
             <p className="font-semibold">Soft WIP Warning</p>
             {warnings.map((w) => (
@@ -579,10 +626,10 @@ export function KanbanBoardView({
       {banner && (
         <div
           data-testid="board-banner"
-          className={`rounded-md border px-3 py-2 text-xs ${
+          className={`rounded-lg border px-3.5 py-2.5 text-xs ${
             banner.kind === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+              : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
           {banner.text}
@@ -602,7 +649,7 @@ export function KanbanBoardView({
                 required
               />
               <select
-                className="rounded-md border bg-white px-2 text-sm"
+                className="h-9 rounded-md border border-input bg-card px-2 text-sm text-foreground"
                 value={quickType}
                 onChange={(e) => setQuickType(e.target.value as IssueType)}
               >
@@ -611,7 +658,7 @@ export function KanbanBoardView({
                 <option value="BUG">BUG</option>
               </select>
               <select
-                className="rounded-md border bg-white px-2 text-sm"
+                className="h-9 rounded-md border border-input bg-card px-2 text-sm text-foreground"
                 value={quickPriority}
                 onChange={(e) => setQuickPriority(e.target.value as IssuePriority)}
               >
@@ -680,7 +727,7 @@ export function KanbanBoardView({
                         variant="outline"
                         onClick={() => deleteColumnMutation.mutate(c.column.id)}
                       >
-                        <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                        <Trash2 className="h-3.5 w-3.5 text-destructive" />
                       </Button>
                     )}
                   </div>
@@ -704,7 +751,7 @@ export function KanbanBoardView({
                 onChange={(e) => setNewColWip(e.target.value)}
               />
               <select
-                className="rounded-md border bg-white px-2 text-xs"
+                className="h-9 rounded-md border border-input bg-card px-2 text-xs text-foreground"
                 value={newColStatusId}
                 onChange={(e) => setNewColStatusId(e.target.value)}
               >
@@ -727,7 +774,7 @@ export function KanbanBoardView({
       {isScrumWithoutSprint ? (
         <Card>
           <CardContent className="space-y-3 py-10 text-center">
-            <p className="text-sm font-medium text-slate-800">
+            <p className="text-sm font-medium text-foreground">
               No active sprint is currently running on "{boardState.board.name}".
             </p>
             <p className="text-xs text-muted-foreground">

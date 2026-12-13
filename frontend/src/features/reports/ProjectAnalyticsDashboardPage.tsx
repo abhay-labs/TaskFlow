@@ -98,7 +98,7 @@ export function ProjectAnalyticsDashboardPage() {
   if (projError || !project) {
     return (
       <Card>
-        <CardContent className="py-8 text-sm text-rose-700">
+        <CardContent className="py-8 text-sm text-destructive">
           {projErrObj instanceof Error ? projErrObj.message : "Project unavailable."}
         </CardContent>
       </Card>
@@ -123,7 +123,7 @@ export function ProjectAnalyticsDashboardPage() {
         <div>
           <Link
             to={`/projects/${project.id}?org=${encodeURIComponent(orgId)}`}
-            className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-slate-900"
+            className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to {project.key}
@@ -134,7 +134,7 @@ export function ProjectAnalyticsDashboardPage() {
           </h1>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 rounded-lg border bg-white p-1">
+        <div className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-1">
           {[
             { id: "overview" as const, label: "Overview" },
             { id: "sprints" as const, label: "Sprint Analytics" },
@@ -145,10 +145,10 @@ export function ProjectAnalyticsDashboardPage() {
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                 tab === item.id
-                  ? "bg-primary text-primary-foreground"
-                  : "text-slate-600 hover:bg-slate-100"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               {item.label}
@@ -176,14 +176,14 @@ export function ProjectAnalyticsDashboardPage() {
       )}
 
       {exportErr && (
-        <Card className="border-rose-200 bg-rose-50/50">
-          <CardContent className="py-3 text-xs text-rose-700">{exportErr}</CardContent>
+        <Card className="border-destructive/30 bg-destructive/10">
+          <CardContent className="py-3 text-xs text-destructive">{exportErr}</CardContent>
         </Card>
       )}
 
       {dashErr && (
-        <Card className="border-rose-200 bg-rose-50/50">
-          <CardContent className="py-4 text-sm text-rose-700">
+        <Card className="border-destructive/30 bg-destructive/10">
+          <CardContent className="py-4 text-sm text-destructive">
             {dashErrObj instanceof Error ? dashErrObj.message : "Failed to load project dashboard."}
           </CardContent>
         </Card>
@@ -214,7 +214,7 @@ export function ProjectAnalyticsDashboardPage() {
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-900">{sp.sprint_name}</span>
+                            <span className="font-semibold text-foreground">{sp.sprint_name}</span>
                             <Badge variant="outline">{sp.board_name}</Badge>
                           </div>
                           <p className="mt-1 text-muted-foreground">

@@ -114,7 +114,7 @@ export function NotificationPreferencesPage() {
       )}
 
       {savedNotice && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
           {savedNotice}
         </div>
       )}
@@ -135,7 +135,7 @@ export function NotificationPreferencesPage() {
               </p>
             </CardHeader>
             <CardContent className="grid gap-4 sm:grid-cols-2">
-              <label className="flex items-start gap-3 rounded-md border border-slate-200 p-3.5 cursor-pointer">
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-3.5 hover:bg-muted/35">
                 <input
                   type="checkbox"
                   checked={inAppEnabled}
@@ -143,10 +143,10 @@ export function NotificationPreferencesPage() {
                     setSavedNotice(null);
                     setInAppEnabled(e.target.checked);
                   }}
-                  className="mt-1 h-4 w-4 rounded border-slate-300"
+                  className="mt-1 h-4 w-4 rounded border-input accent-primary"
                 />
                 <div>
-                  <span className="block text-sm font-medium text-slate-900">
+                  <span className="block text-sm font-medium text-foreground">
                     In-app notifications
                   </span>
                   <span className="text-xs text-muted-foreground">
@@ -155,7 +155,7 @@ export function NotificationPreferencesPage() {
                 </div>
               </label>
 
-              <label className="flex items-start gap-3 rounded-md border border-slate-200 p-3.5 cursor-pointer">
+              <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-3.5 hover:bg-muted/35">
                 <input
                   type="checkbox"
                   checked={emailEnabled}
@@ -163,10 +163,10 @@ export function NotificationPreferencesPage() {
                     setSavedNotice(null);
                     setEmailEnabled(e.target.checked);
                   }}
-                  className="mt-1 h-4 w-4 rounded border-slate-300"
+                  className="mt-1 h-4 w-4 rounded border-input accent-primary"
                 />
                 <div>
-                  <span className="block text-sm font-medium text-slate-900">
+                  <span className="block text-sm font-medium text-foreground">
                     Email notifications
                   </span>
                   <span className="text-xs text-muted-foreground">
@@ -187,21 +187,21 @@ export function NotificationPreferencesPage() {
             <CardContent className="p-0">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-600">
+                  <thead className="border-y border-border bg-muted/50 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     <tr>
                       <th className="px-4 py-3">Notification Category</th>
                       <th className="px-4 py-3 text-center">In-App</th>
                       <th className="px-4 py-3 text-center">Email</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-border">
                     {NOTIFICATION_EVENT_TYPE_LIST.map((evt) => {
                       const meta = getNotificationMeta(evt);
                       const cfg = eventsState[evt] ?? { in_app: true, email: true };
                       return (
                         <tr key={evt}>
                           <td className="px-4 py-3">
-                            <p className="font-medium text-slate-900">{meta.label}</p>
+                            <p className="font-medium text-foreground">{meta.label}</p>
                             <p className="text-xs text-muted-foreground">{meta.description}</p>
                           </td>
                           <td className="px-4 py-3 text-center">
@@ -213,7 +213,7 @@ export function NotificationPreferencesPage() {
                               onChange={(e) =>
                                 toggleEventChannel(evt, "in_app", e.target.checked)
                               }
-                              className="h-4 w-4 rounded border-slate-300"
+                              className="h-4 w-4 rounded border-input accent-primary"
                             />
                           </td>
                           <td className="px-4 py-3 text-center">
@@ -225,7 +225,7 @@ export function NotificationPreferencesPage() {
                               onChange={(e) =>
                                 toggleEventChannel(evt, "email", e.target.checked)
                               }
-                              className="h-4 w-4 rounded border-slate-300"
+                              className="h-4 w-4 rounded border-input accent-primary"
                             />
                           </td>
                         </tr>
@@ -235,7 +235,7 @@ export function NotificationPreferencesPage() {
                 </table>
               </div>
 
-              <div className="flex justify-end border-t border-slate-100 px-4 py-3">
+              <div className="flex justify-end border-t border-border px-4 py-3">
                 <Button type="submit" disabled={updateMutation.isPending}>
                   {updateMutation.isPending ? "Saving..." : "Save Preferences"}
                 </Button>

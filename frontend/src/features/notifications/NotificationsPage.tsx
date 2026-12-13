@@ -114,7 +114,7 @@ export function NotificationsPage() {
       </div>
 
       <Card>
-        <CardHeader className="border-b border-slate-100 pb-4">
+        <CardHeader className="border-b border-border pb-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1.5" role="tablist" aria-label="Read state filter">
               {(
@@ -142,7 +142,7 @@ export function NotificationsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <label htmlFor="notif-category-filter" className="text-xs font-medium text-slate-600">
+              <label htmlFor="notif-category-filter" className="text-xs font-medium text-muted-foreground">
                 Category
               </label>
               <select
@@ -153,7 +153,7 @@ export function NotificationsPage() {
                   setEventType(e.target.value as NotificationEventType | "");
                   setPage(1);
                 }}
-                className="rounded-md border border-input bg-background px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                className="rounded-md border border-input bg-card px-2.5 py-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 <option value="">All Categories</option>
                 {NOTIFICATION_EVENT_TYPE_LIST.map((evt) => (
@@ -182,21 +182,21 @@ export function NotificationsPage() {
             </div>
           ) : items.length === 0 ? (
             <div className="p-10 text-center">
-              <CardTitle className="text-base text-slate-800">No notifications found</CardTitle>
+              <CardTitle className="text-base text-foreground">No notifications found</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">
                 You&apos;re all caught up for the selected filters.
               </p>
             </div>
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-border">
               {items.map((item) => {
                 const meta = getNotificationMeta(item.event_type);
                 const Icon = meta.icon;
                 return (
                   <li
                     key={item.id}
-                    className={`flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 ${
-                      item.is_read ? "bg-white" : "bg-blue-50/40"
+                    className={`flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 transition-colors hover:bg-muted/35 ${
+                      item.is_read ? "bg-card" : "bg-primary/5"
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -215,7 +215,7 @@ export function NotificationsPage() {
                           <button
                             type="button"
                             onClick={() => void handleOpenNotification(item)}
-                            className="text-left text-sm font-semibold text-slate-900 hover:underline"
+                            className="text-left text-sm font-semibold text-foreground hover:underline"
                           >
                             {item.title}
                           </button>
@@ -225,8 +225,8 @@ export function NotificationsPage() {
                             </Badge>
                           )}
                         </div>
-                        <p className="mt-1 text-sm text-slate-600">{item.body}</p>
-                        <p className="mt-1 text-xs text-slate-400">
+                        <p className="mt-1 text-sm text-muted-foreground">{item.body}</p>
+                        <p className="mt-1 text-xs text-muted-foreground/80">
                           {meta.label} · {formatNotificationTime(item.created_at)}
                         </p>
                       </div>
@@ -262,7 +262,7 @@ export function NotificationsPage() {
           )}
 
           {data && data.total > 0 && (
-            <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-xs text-slate-600">
+            <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
               <span>
                 Page {data.page} of {totalPages} ({data.total} total)
               </span>

@@ -17,10 +17,15 @@ import { Link, useParams, useSearchParams } from "react-router-dom";
 import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { CustomFieldInputs } from "@/components/common/CustomFieldInputs";
 import { IssuePriorityBadge, IssueTypeBadge } from "@/components/common/IssueBadges";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { DatePicker } from "@/components/ui/date-picker";
+import { EmptyState, ErrorState } from "@/components/ui/feedback";
+import { Input, Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { CardSkeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/AuthContext";
 import { CommentThreadSection } from "@/features/issues/CommentThreadSection";
 import { IssueAttachmentsPanel } from "@/features/issues/IssueAttachmentsPanel";
@@ -42,7 +47,6 @@ export function IssueDetailPage() {
   const [banner, setBanner] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const [confirmArchiveOpen, setConfirmArchiveOpen] = useState(false);
 
-  // Editable core fields
   const [summary, setSummary] = useState("");
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -50,15 +54,12 @@ export function IssueDetailPage() {
   const [remEst, setRemEst] = useState("");
   const [cfValues, setCfValues] = useState<Record<string, unknown>>({});
 
-  // Subtask form
   const [showAddSubtask, setShowAddSubtask] = useState(false);
   const [subtaskSummary, setSubtaskSummary] = useState("");
 
-  // Issue Link form
   const [linkTargetId, setLinkTargetId] = useState("");
   const [linkType, setLinkType] = useState<IssueLinkType>("RELATES_TO");
 
-  // Comment thread pagination
   const [commentPage, setCommentPage] = useState(1);
 
   const { data: project } = useQuery({
@@ -67,7 +68,7 @@ export function IssueDetailPage() {
     enabled: Boolean(orgId && projectId),
   });
 
-  const { data: issue, isLoading, isError, error } = useQuery({
+  const { data: issue, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["issue-detail", orgId, issueId],
     queryFn: () => stage3Api.getIssue(orgId!, issueId),
     enabled: Boolean(orgId && issueId),
@@ -322,15 +323,14 @@ export function IssueDetailPage() {
     onError: notifyErr,
   });
 
-  if (!orgId) return <p className="text-sm text-muted-foreground">Select an organization first.</p>;
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading issue details...</p>;
+  if (!orgId) return <EmptyState title="Select an organization first" />;
+  if (isLoading) return <CardSkeleton count={3} />;
   if (isError || !issue) {
     return (
-      <Card>
-        <CardContent className="py-8 text-sm text-rose-700">
-          {error instanceof Error ? error.message : "Issue not found."}
-        </CardContent>
-      </Card>
+      <ErrorState
+        message={error instanceof Error ? error.message : "Issue not found."}
+        onRetry={() => void refetch()}
+      />
     );
   }
 
@@ -342,7 +342,7 @@ export function IssueDetailPage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
+        <div className="space-y-1.5">
           <Link
             to={`/projects/${projectId}/issues?org=${encodeURIComponent(orgId)}`}
             className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
@@ -351,14 +351,16 @@ export function IssueDetailPage() {
             Back to {issue.project_key} Issues
           </Link>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm font-bold text-primary">{issue.issue_key}</span>
+            <span className="rounded bg-primary/10 px-2 py-0.5 font-mono text-sm font-bold text-primary">
+              {issue.issue_key}
+            </span>
             <IssueTypeBadge type={issue.issue_type} />
             <IssuePriorityBadge priority={issue.priority} />
             {issue.is_archived && <Badge variant="destructive">ARCHIVED</Badge>}
             {issue.parent && (
               <Link
                 to={`/projects/${projectId}/issues/${issue.parent.id}?org=${encodeURIComponent(orgId)}`}
-                className="text-xs text-muted-foreground hover:underline"
+                className="text-xs text-muted-foreground hover:text-foreground hover:underline"
               >
                 Parent: <span className="font-mono font-medium">{issue.parent.issue_key}</span>
               </Link>
@@ -372,7 +374,11 @@ export function IssueDetailPage() {
             size="sm"
             variant="outline"
             onClick={() => setConfirmArchiveOpen(true)}
-            className={issue.is_archived ? "border-emerald-300 text-emerald-700" : "border-rose-300 text-rose-700"}
+            className={
+              issue.is_archived
+                ? "border-emerald-300 text-emerald-700 dark:border-emerald-700 dark:text-emerald-300"
+                : "border-rose-300 text-rose-700 dark:border-rose-800 dark:text-rose-300"
+            }
           >
             {issue.is_archived ? <RotateCcw className="h-4 w-4" /> : <Archive className="h-4 w-4" />}
             {issue.is_archived ? "Restore Issue" : "Archive Issue"}
@@ -382,10 +388,10 @@ export function IssueDetailPage() {
 
       {banner && (
         <div
-          className={`rounded-md border px-3 py-2 text-sm ${
+          className={`rounded-lg border px-3.5 py-2.5 text-sm ${
             banner.kind === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-700"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+              : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
           {banner.text}
@@ -393,7 +399,7 @@ export function IssueDetailPage() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        {/* Main Column */}
+        {/* Main Workspace */}
         <div className="space-y-6 lg:col-span-2">
           <Card>
             <CardContent className="pt-5">
@@ -424,17 +430,16 @@ export function IssueDetailPage() {
                   <label className="mb-1 block text-xs font-medium text-muted-foreground">
                     Description
                   </label>
-                  <textarea
+                  <Textarea
                     rows={4}
                     disabled={!canEdit}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="No description provided."
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   />
                 </div>
                 {canEdit && (
-                  <Button type="submit" size="sm" disabled={updateIssueMut.isPending}>
+                  <Button type="submit" size="sm" loading={updateIssueMut.isPending}>
                     <Save className="h-3.5 w-3.5" />
                     {updateIssueMut.isPending ? "Saving..." : "Save Summary & Details"}
                   </Button>
@@ -445,7 +450,7 @@ export function IssueDetailPage() {
 
           {/* Child Issues / Subtasks */}
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between py-3">
+            <CardHeader className="flex flex-row items-center justify-between border-b border-border py-3.5">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <GitBranch className="h-4 w-4 text-primary" />
                 Child Issues / Subtasks ({issue.children.length})
@@ -453,7 +458,7 @@ export function IssueDetailPage() {
               {canCreateSubtask && (
                 <Button
                   type="button"
-                  size="sm"
+                  size="xs"
                   variant="outline"
                   onClick={() => setShowAddSubtask((v) => !v)}
                 >
@@ -462,14 +467,14 @@ export function IssueDetailPage() {
                 </Button>
               )}
             </CardHeader>
-            <CardContent className="space-y-2 text-sm">
+            <CardContent className="space-y-2.5 pt-4 text-sm">
               {showAddSubtask && canCreateSubtask && (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     if (subtaskSummary.trim().length >= 2) createSubtaskMut.mutate();
                   }}
-                  className="flex gap-2 pb-2"
+                  className="flex gap-2 pb-1"
                 >
                   <Input
                     required
@@ -477,7 +482,7 @@ export function IssueDetailPage() {
                     value={subtaskSummary}
                     onChange={(e) => setSubtaskSummary(e.target.value)}
                   />
-                  <Button type="submit" size="sm" disabled={createSubtaskMut.isPending}>
+                  <Button type="submit" size="sm" loading={createSubtaskMut.isPending}>
                     Create
                   </Button>
                 </form>
@@ -485,14 +490,14 @@ export function IssueDetailPage() {
               {issue.children.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No child issues attached.</p>
               ) : (
-                <div className="divide-y rounded border">
+                <div className="divide-y divide-border rounded-lg border border-border">
                   {issue.children.map((ch) => (
                     <Link
                       key={ch.id}
                       to={`/projects/${projectId}/issues/${ch.id}?org=${encodeURIComponent(orgId)}`}
-                      className="flex items-center justify-between px-3 py-2 text-xs hover:bg-slate-50"
+                      className="flex items-center justify-between px-3.5 py-2.5 text-xs transition-colors hover:bg-muted/50"
                     >
-                      <span className="truncate font-medium">
+                      <span className="truncate font-medium text-foreground">
                         <span className="mr-2 font-mono text-primary">{ch.issue_key}</span>
                         {ch.summary}
                       </span>
@@ -506,13 +511,13 @@ export function IssueDetailPage() {
 
           {/* Linked Issues */}
           <Card>
-            <CardHeader className="py-3">
+            <CardHeader className="border-b border-border py-3.5">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                 <Link2 className="h-4 w-4 text-primary" />
                 Linked Issues ({links.length})
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-sm">
+            <CardContent className="space-y-3 pt-4 text-sm">
               {canEdit && (
                 <form
                   onSubmit={(e) => {
@@ -521,23 +526,23 @@ export function IssueDetailPage() {
                   }}
                   className="flex flex-wrap gap-2"
                 >
-                  <select
+                  <Select
                     aria-label="Relationship type"
                     value={linkType}
                     onChange={(e) => setLinkType(e.target.value as IssueLinkType)}
-                    className="h-9 rounded-md border border-input bg-background px-2 text-xs"
+                    className="w-44 text-xs"
                   >
                     <option value="RELATES_TO">RELATES_TO</option>
                     <option value="BLOCKS">BLOCKS</option>
                     <option value="IS_BLOCKED_BY">IS_BLOCKED_BY</option>
                     <option value="DUPLICATES">DUPLICATES</option>
                     <option value="IS_DUPLICATED_BY">IS_DUPLICATED_BY</option>
-                  </select>
-                  <select
+                  </Select>
+                  <Select
                     aria-label="Target issue"
                     value={linkTargetId}
                     onChange={(e) => setLinkTargetId(e.target.value)}
-                    className="h-9 min-w-[200px] flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                    className="min-w-[200px] flex-1 text-xs"
                   >
                     <option value="">Select target issue...</option>
                     {(projectIssuesPage?.items ?? [])
@@ -547,8 +552,8 @@ export function IssueDetailPage() {
                           {cand.issue_key} — {cand.summary}
                         </option>
                       ))}
-                  </select>
-                  <Button type="submit" size="sm" disabled={addLinkMut.isPending}>
+                  </Select>
+                  <Button type="submit" size="sm" loading={addLinkMut.isPending}>
                     Link
                   </Button>
                 </form>
@@ -556,17 +561,17 @@ export function IssueDetailPage() {
               {links.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No issue links yet.</p>
               ) : (
-                <div className="divide-y rounded border">
+                <div className="divide-y divide-border rounded-lg border border-border">
                   {links.map((lk) => (
                     <div
                       key={lk.id}
-                      className="flex items-center justify-between gap-2 px-3 py-2 text-xs"
+                      className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs"
                     >
-                      <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex min-w-0 items-center gap-2">
                         <Badge variant="outline">{lk.link_type}</Badge>
                         <Link
                           to={`/projects/${projectId}/issues/${lk.related_issue.id}?org=${encodeURIComponent(orgId)}`}
-                          className="truncate font-medium hover:underline"
+                          className="truncate font-medium text-foreground hover:underline"
                         >
                           <span className="mr-1.5 font-mono text-primary">
                             {lk.related_issue.issue_key}
@@ -574,14 +579,14 @@ export function IssueDetailPage() {
                           {lk.related_issue.summary}
                         </Link>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
+                      <div className="flex shrink-0 items-center gap-2">
                         <Badge variant="secondary">{lk.related_issue.status}</Badge>
                         {canEdit && (
                           <button
                             type="button"
                             aria-label="Remove link"
                             onClick={() => removeLinkMut.mutate(lk.id)}
-                            className="text-slate-400 hover:text-rose-600"
+                            className="text-muted-foreground hover:text-destructive"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -608,7 +613,7 @@ export function IssueDetailPage() {
 
           {/* Comments & Append-Only Activity Timeline */}
           <Card>
-            <CardHeader className="flex flex-row items-center gap-2 border-b py-3">
+            <CardHeader className="flex flex-row items-center gap-2 border-b border-border py-3.5">
               <Button
                 type="button"
                 size="sm"
@@ -652,19 +657,19 @@ export function IssueDetailPage() {
               ) : (
                 <div className="space-y-2">
                   {!historyPage || historyPage.items.length === 0 ? (
-                    <p className="text-center text-sm text-muted-foreground py-4">
+                    <p className="py-4 text-center text-sm text-muted-foreground">
                       No activity history recorded yet.
                     </p>
                   ) : (
                     historyPage.items.map((h) => (
-                      <div key={h.id} className="flex items-start justify-between gap-3 border-b pb-2 text-xs">
+                      <div key={h.id} className="flex items-start justify-between gap-3 border-b border-border pb-2.5 text-xs last:border-b-0">
                         <div>
-                          <span className="font-semibold text-slate-900">{h.actor_name}</span>{" "}
+                          <span className="font-semibold text-foreground">{h.actor_name}</span>{" "}
                           <Badge variant="outline" className="mx-1 text-[10px]">
                             {h.event_type}
                           </Badge>
                           {h.field_name && (
-                            <span className="text-slate-600">
+                            <span className="text-muted-foreground">
                               {h.field_name}
                               {h.old_value ? `: "${h.old_value}" → ` : ": "}
                               {h.new_value ? `"${h.new_value}"` : ""}
@@ -683,21 +688,20 @@ export function IssueDetailPage() {
           </Card>
         </div>
 
-        {/* Right Metadata Sidebar */}
-        <div className="space-y-4">
+        {/* Sticky Contextual Metadata Sidebar */}
+        <div className="space-y-4 lg:sticky lg:top-20 lg:self-start">
           <Card>
-            <CardHeader className="py-3">
+            <CardHeader className="border-b border-border py-3.5">
               <CardTitle className="text-sm font-semibold">Metadata & Fields</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs">
+            <CardContent className="space-y-3.5 pt-4 text-xs">
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Status</label>
-                <select
+                <label className="mb-1 block font-medium text-foreground">Status</label>
+                <Select
                   aria-label="Issue Status"
                   disabled={!canMove}
                   value={issue.status}
                   onChange={(e) => statusMut.mutate(e.target.value as IssueStatus)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
                 >
                   {availableTransitions.length > 0 ? (
                     <>
@@ -721,36 +725,34 @@ export function IssueDetailPage() {
                       <option value="CLOSED">CLOSED</option>
                     </>
                   )}
-                </select>
+                </Select>
               </div>
 
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Priority</label>
-                <select
+                <label className="mb-1 block font-medium text-foreground">Priority</label>
+                <Select
                   aria-label="Issue Priority"
                   disabled={!canEdit}
                   value={issue.priority}
                   onChange={(e) =>
                     updateIssueMut.mutate({ priority: e.target.value as IssuePriority })
                   }
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
                 >
                   <option value="HIGHEST">HIGHEST</option>
                   <option value="HIGH">HIGH</option>
                   <option value="MEDIUM">MEDIUM</option>
                   <option value="LOW">LOW</option>
                   <option value="LOWEST">LOWEST</option>
-                </select>
+                </Select>
               </div>
 
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Assignee</label>
+                <label className="mb-1 block font-medium text-foreground">Assignee</label>
                 {canAssign ? (
-                  <select
+                  <Select
                     aria-label="Issue Assignee"
                     value={issue.assignee_id || ""}
                     onChange={(e) => assignMut.mutate(e.target.value || null)}
-                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
                   >
                     <option value="">Unassigned</option>
                     {members.map((m) => (
@@ -758,25 +760,26 @@ export function IssueDetailPage() {
                         {m.full_name} ({m.role})
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 ) : (
-                  <p className="rounded border px-2.5 py-2 text-sm">
-                    {issue.assignee?.full_name || "Unassigned"}
-                  </p>
+                  <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-2 text-sm text-foreground">
+                    {issue.assignee && <Avatar name={issue.assignee.full_name} size="xs" />}
+                    <span>{issue.assignee?.full_name || "Unassigned"}</span>
+                  </div>
                 )}
               </div>
 
               <div>
-                <p className="mb-1 font-medium text-slate-700">Reporter</p>
-                <p className="rounded border bg-slate-50 px-2.5 py-1.5 text-sm">
-                  {issue.reporter?.full_name || "Unknown"}
-                </p>
+                <p className="mb-1 font-medium text-foreground">Reporter</p>
+                <div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-sm text-foreground">
+                  <Avatar name={issue.reporter?.full_name || "Unknown"} size="xs" />
+                  <span>{issue.reporter?.full_name || "Unknown"}</span>
+                </div>
               </div>
 
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Due Date</label>
-                <Input
-                  type="date"
+                <label className="mb-1 block font-medium text-foreground">Due Date</label>
+                <DatePicker
                   disabled={!canEdit}
                   value={dueDate}
                   onChange={(e) => setDueDate(e.target.value)}
@@ -785,8 +788,8 @@ export function IssueDetailPage() {
 
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="mb-1 flex items-center gap-1 font-medium text-slate-700">
-                    <Clock className="h-3 w-3" />
+                  <label className="mb-1 flex items-center gap-1 font-medium text-foreground">
+                    <Clock className="h-3 w-3 text-muted-foreground" />
                     Orig Est (m)
                   </label>
                   <Input
@@ -798,7 +801,7 @@ export function IssueDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block font-medium text-slate-700">Rem Est (m)</label>
+                  <label className="mb-1 block font-medium text-foreground">Rem Est (m)</label>
                   <Input
                     type="number"
                     min={0}
@@ -811,7 +814,7 @@ export function IssueDetailPage() {
 
               {issue.labels.length > 0 && (
                 <div>
-                  <p className="mb-1 font-medium text-slate-700">Labels</p>
+                  <p className="mb-1 font-medium text-foreground">Labels</p>
                   <div className="flex flex-wrap gap-1">
                     {issue.labels.map((l) => (
                       <Badge key={l.id} variant="outline">
@@ -824,7 +827,7 @@ export function IssueDetailPage() {
 
               {issue.components.length > 0 && (
                 <div>
-                  <p className="mb-1 font-medium text-slate-700">Components</p>
+                  <p className="mb-1 font-medium text-foreground">Components</p>
                   <div className="flex flex-wrap gap-1">
                     {issue.components.map((c) => (
                       <Badge key={c.id} variant="secondary">
@@ -839,10 +842,10 @@ export function IssueDetailPage() {
 
           {customFieldDefs.length > 0 && (
             <Card>
-              <CardHeader className="py-3">
+              <CardHeader className="border-b border-border py-3.5">
                 <CardTitle className="text-sm font-semibold">Custom Fields</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3">
+              <CardContent className="space-y-3 pt-4">
                 <CustomFieldInputs
                   definitions={customFieldDefs}
                   values={cfValues}
@@ -854,7 +857,7 @@ export function IssueDetailPage() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={saveCustomFieldsMut.isPending}
+                    loading={saveCustomFieldsMut.isPending}
                     onClick={() => saveCustomFieldsMut.mutate()}
                   >
                     {saveCustomFieldsMut.isPending ? "Saving..." : "Save Custom Fields"}

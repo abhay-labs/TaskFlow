@@ -210,13 +210,13 @@ export function AutomationRulesPage() {
           {isProjectScope && project && (
             <Link
               to={`/projects/${project.id}?org=${encodeURIComponent(orgId)}`}
-              className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-slate-900"
+              className="mb-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Back to {project.key}
             </Link>
           )}
-          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
+          <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight text-foreground">
             <Zap className="h-6 w-6 text-primary" />
             {isProjectScope && project ? `${project.key} · Automation Rules` : "Organization Automation"}
           </h1>
@@ -226,12 +226,14 @@ export function AutomationRulesPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1 rounded-lg border bg-white p-1">
+          <div className="flex gap-1 rounded-xl border border-border bg-card p-1">
             <button
               type="button"
               onClick={() => setTab("rules")}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                tab === "rules" ? "bg-primary text-primary-foreground" : "text-slate-600 hover:bg-slate-100"
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                tab === "rules"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               Rules ({rules.length})
@@ -242,8 +244,10 @@ export function AutomationRulesPage() {
                 setExecRuleFilter("");
                 setTab("executions");
               }}
-              className={`rounded-md px-3 py-1.5 text-xs font-medium ${
-                tab === "executions" ? "bg-primary text-primary-foreground" : "text-slate-600 hover:bg-slate-100"
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                tab === "executions"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
               }`}
             >
               Execution History
@@ -264,12 +268,12 @@ export function AutomationRulesPage() {
       </div>
 
       {actionBanner && (
-        <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800">
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
           {actionBanner}
         </div>
       )}
       {(rulesError || (!modalOpen && actionErr)) && (
-        <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
           {(!modalOpen && actionErr) || (rulesErrObj instanceof Error ? rulesErrObj.message : "Failed loading rules.")}
         </div>
       )}
@@ -294,7 +298,7 @@ export function AutomationRulesPage() {
                 <CardContent className="flex flex-wrap items-start justify-between gap-4 pt-4">
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-semibold text-slate-900">{rule.name}</span>
+                      <span className="font-semibold text-foreground">{rule.name}</span>
                       <Badge variant="outline">{rule.trigger_event}</Badge>
                       <Badge variant={rule.is_enabled ? "default" : "secondary"}>
                         {rule.is_enabled ? "Enabled" : "Disabled"}
@@ -313,7 +317,7 @@ export function AutomationRulesPage() {
                       <p className="text-xs text-muted-foreground">{rule.description}</p>
                     )}
                     {rule.disabled_reason && (
-                      <p className="text-xs text-rose-700">{rule.disabled_reason}</p>
+                      <p className="text-xs text-destructive">{rule.disabled_reason}</p>
                     )}
                     <p className="text-[11px] text-muted-foreground">
                       Conditions: {rule.condition_json?.rules?.length || 0} ({rule.condition_json?.op || "AND"}) ·{" "}
@@ -365,7 +369,7 @@ export function AutomationRulesPage() {
                       aria-label={`Delete ${rule.name}`}
                       onClick={() => deleteMutation.mutate(rule.id)}
                     >
-                      <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                      <Trash2 className="h-3.5 w-3.5 text-destructive" />
                     </Button>
                   </div>
                 </CardContent>

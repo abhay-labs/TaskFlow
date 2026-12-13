@@ -250,7 +250,7 @@ export function WorkflowSettingsPage() {
         <div>
           <Link
             to={`/projects/${projectId}?org=${encodeURIComponent(orgId)}`}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-slate-900"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to {project?.name || "Project"}
@@ -272,10 +272,10 @@ export function WorkflowSettingsPage() {
 
       {banner && (
         <div
-          className={`rounded-md border px-3 py-2 text-sm ${
+          className={`rounded-lg border px-3.5 py-2.5 text-sm ${
             banner.kind === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+              : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
           {banner.text}
@@ -283,7 +283,7 @@ export function WorkflowSettingsPage() {
       )}
 
       {!canManage && (
-        <div className="flex items-center gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <div className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/40 dark:text-amber-200">
           <ShieldAlert className="h-4 w-4 shrink-0" />
           Read-only view: Only Project Administrators can modify workflow statuses or transition rules.
         </div>
@@ -302,10 +302,10 @@ export function WorkflowSettingsPage() {
                   onClick={() => setSelectedWorkflowId(wf.id)}
                   role="button"
                   tabIndex={0}
-                  className={`cursor-pointer rounded-md border p-3 transition ${
+                  className={`cursor-pointer rounded-lg border p-3 transition ${
                     activeWf?.id === wf.id
                       ? "border-primary bg-primary/5"
-                      : "border-slate-200 hover:bg-slate-50"
+                      : "border-border bg-card hover:bg-muted/40"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -366,7 +366,7 @@ export function WorkflowSettingsPage() {
                     value={newWfDesc}
                     onChange={(e) => setNewWfDesc(e.target.value)}
                   />
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <label className="flex items-center gap-2 text-xs text-foreground">
                     <input
                       type="checkbox"
                       checked={newWfDefault}
@@ -422,7 +422,7 @@ export function WorkflowSettingsPage() {
                             aria-label={`Delete status ${st.name}`}
                             onClick={() => deleteStatusMutation.mutate(st.id)}
                           >
-                            <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
                           </Button>
                         )}
                       </div>
@@ -432,7 +432,7 @@ export function WorkflowSettingsPage() {
                   {canManage && (
                     <form
                       onSubmit={handleAddStatus}
-                      className="grid gap-2 rounded-md border bg-slate-50/70 p-3 sm:grid-cols-5"
+                      className="grid gap-2 rounded-lg border border-border bg-muted/40 p-3 sm:grid-cols-5"
                     >
                       <Input
                         placeholder="Status name"
@@ -448,7 +448,7 @@ export function WorkflowSettingsPage() {
                       />
                       <select
                         aria-label="Status Category"
-                        className="rounded-md border bg-white px-2 py-1.5 text-sm"
+                        className="h-9 rounded-md border border-input bg-card px-2 py-1.5 text-sm text-foreground"
                         value={stCategory}
                         onChange={(e) => setStCategory(e.target.value as StatusCategory)}
                       >
@@ -520,7 +520,7 @@ export function WorkflowSettingsPage() {
                                 aria-label={`Delete transition ${tr.name}`}
                                 onClick={() => deleteTransitionMutation.mutate(tr.id)}
                               >
-                                <Trash2 className="h-3.5 w-3.5 text-rose-600" />
+                                <Trash2 className="h-3.5 w-3.5 text-destructive" />
                               </Button>
                             )}
                           </div>
@@ -532,9 +532,9 @@ export function WorkflowSettingsPage() {
                   {canManage && (
                     <form
                       onSubmit={handleAddTransition}
-                      className="space-y-3 rounded-md border bg-slate-50/70 p-4"
+                      className="space-y-3 rounded-lg border border-border bg-muted/40 p-4"
                     >
-                      <h4 className="text-sm font-semibold">Add Transition Rule</h4>
+                      <h4 className="text-sm font-semibold text-foreground">Add Transition Rule</h4>
                       <div className="grid gap-2 sm:grid-cols-3">
                         <Input
                           placeholder="Transition name (e.g. Send to QA)"
@@ -544,7 +544,7 @@ export function WorkflowSettingsPage() {
                         />
                         <select
                           aria-label="From Status"
-                          className="rounded-md border bg-white px-2 py-1.5 text-sm"
+                          className="h-9 rounded-md border border-input bg-card px-2 py-1.5 text-sm text-foreground"
                           value={trFromId}
                           onChange={(e) => setTrFromId(e.target.value)}
                         >
@@ -557,7 +557,7 @@ export function WorkflowSettingsPage() {
                         </select>
                         <select
                           aria-label="To Status"
-                          className="rounded-md border bg-white px-2 py-1.5 text-sm"
+                          className="h-9 rounded-md border border-input bg-card px-2 py-1.5 text-sm text-foreground"
                           value={trToId}
                           onChange={(e) => setTrToId(e.target.value)}
                           required
@@ -573,10 +573,10 @@ export function WorkflowSettingsPage() {
 
                       <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <p className="mb-1 text-xs font-medium text-slate-700">Allowed Project Roles</p>
+                          <p className="mb-1 text-xs font-medium text-foreground">Allowed Project Roles</p>
                           <div className="flex flex-wrap gap-2">
                             {PROJECT_ROLES.map((r) => (
-                              <label key={r} className="flex items-center gap-1 text-xs">
+                              <label key={r} className="flex items-center gap-1 text-xs text-foreground">
                                 <input
                                   type="checkbox"
                                   checked={trRoles.includes(r)}
@@ -589,7 +589,7 @@ export function WorkflowSettingsPage() {
                         </div>
 
                         <div>
-                          <p className="mb-1 text-xs font-medium text-slate-700">Required Fields</p>
+                          <p className="mb-1 text-xs font-medium text-foreground">Required Fields</p>
                           <div className="flex flex-wrap gap-2">
                             {REQUIRED_FIELD_OPTIONS.map((f) => (
                               <label key={f.key} className="flex items-center gap-1 text-xs">

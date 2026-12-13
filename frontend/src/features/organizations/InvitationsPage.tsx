@@ -87,7 +87,7 @@ export function InvitationsPage() {
           <form onSubmit={handleSubmit} className="grid gap-3 md:grid-cols-4">
             {error && <p className="md:col-span-4 text-sm text-destructive">{error}</p>}
             {createdToken && (
-              <div className="md:col-span-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900">
+              <div className="md:col-span-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200">
                 Invitation issued! Test acceptance URL:{" "}
                 <Link
                   to={`/invitations/accept?type=org&token=${encodeURIComponent(createdToken)}`}
@@ -108,7 +108,7 @@ export function InvitationsPage() {
             <select
               value={role}
               onChange={(e) => setRole(e.target.value)}
-              className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+              className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
             >
               <option value="MEMBER">MEMBER</option>
               <option value="ORG_ADMIN">ORG_ADMIN</option>
@@ -118,7 +118,7 @@ export function InvitationsPage() {
               value={teamId}
               onChange={(e) => setTeamId(e.target.value)}
               disabled={role === "GUEST"}
-              className="h-9 rounded-md border border-input bg-background px-2.5 text-sm disabled:opacity-50"
+              className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground disabled:opacity-50"
             >
               <option value="">Optional team...</option>
               {teams.map((t) => (

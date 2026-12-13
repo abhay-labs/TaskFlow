@@ -94,7 +94,7 @@ export function MembersPage() {
                 setRoleFilter(e.target.value);
                 setPage(1);
               }}
-              className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+              className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
             >
               <option value="">All roles</option>
               <option value="ORG_OWNER">ORG_OWNER</option>
@@ -135,7 +135,7 @@ export function MembersPage() {
                             onChange={(e) =>
                               updateMutation.mutate({ membershipId: m.id, role: e.target.value })
                             }
-                            className="rounded border border-input bg-background px-2 py-1 text-xs"
+                            className="rounded border border-input bg-card px-2 py-1 text-xs text-foreground"
                           >
                             <option value="ORG_ADMIN">ORG_ADMIN</option>
                             <option value="MEMBER">MEMBER</option>

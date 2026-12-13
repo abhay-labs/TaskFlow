@@ -67,18 +67,18 @@ export function ReportFilterBar({
   };
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-3 shadow-xs">
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-md border bg-slate-50 p-0.5" role="group" aria-label="Date preset">
+        <div className="inline-flex rounded-lg border border-border bg-muted/60 p-0.5" role="group" aria-label="Date preset">
           {PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => handlePreset(p.id)}
-              className={`rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
                 filters.preset === p.id
                   ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-slate-600 hover:text-slate-900"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               {p.label}
@@ -108,7 +108,7 @@ export function ReportFilterBar({
 
         <select
           aria-label="Filter priority"
-          className="h-8 rounded-md border bg-white px-2 text-xs text-slate-700"
+          className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground"
           value={filters.priority || ""}
           onChange={(e) => onChange({ ...filters, priority: e.target.value || undefined })}
         >
@@ -122,7 +122,7 @@ export function ReportFilterBar({
 
         <select
           aria-label="Filter issue type"
-          className="h-8 rounded-md border bg-white px-2 text-xs text-slate-700"
+          className="h-8 rounded-md border border-input bg-card px-2 text-xs text-foreground"
           value={filters.issue_type || ""}
           onChange={(e) => onChange({ ...filters, issue_type: e.target.value || undefined })}
         >
@@ -137,7 +137,7 @@ export function ReportFilterBar({
         {showProjectFilter && projects.length > 0 && (
           <select
             aria-label="Filter project"
-            className="h-8 max-w-44 rounded-md border bg-white px-2 text-xs text-slate-700"
+            className="h-8 max-w-44 rounded-md border border-input bg-card px-2 text-xs text-foreground"
             value={filters.project_id || ""}
             onChange={(e) => onChange({ ...filters, project_id: e.target.value || undefined })}
           >
@@ -153,7 +153,7 @@ export function ReportFilterBar({
         {showTeamFilter && teams.length > 0 && (
           <select
             aria-label="Filter team"
-            className="h-8 max-w-44 rounded-md border bg-white px-2 text-xs text-slate-700"
+            className="h-8 max-w-44 rounded-md border border-input bg-card px-2 text-xs text-foreground"
             value={filters.team_id || ""}
             onChange={(e) => onChange({ ...filters, team_id: e.target.value || undefined })}
           >
@@ -173,7 +173,7 @@ export function ReportFilterBar({
             aria-label="CSV export type"
             defaultValue=""
             disabled={isExporting}
-            className="h-8 rounded-md border bg-white px-2.5 text-xs font-medium text-slate-700"
+            className="h-8 rounded-md border border-input bg-card px-2.5 text-xs font-medium text-foreground"
             onChange={(e) => {
               const val = e.target.value as CsvReportType | "";
               if (val) {

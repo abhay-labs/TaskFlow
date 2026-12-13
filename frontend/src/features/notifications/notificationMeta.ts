@@ -21,49 +21,56 @@ export const NOTIFICATION_EVENT_META: Record<NotificationEventType, Notification
   ISSUE_ASSIGNED: {
     label: "Issue assigned",
     description: "When an issue is assigned to you.",
-    badgeTone: "bg-blue-50 text-blue-700 border-blue-200",
+    badgeTone:
+      "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-300",
     icon: UserCheck,
   },
   ISSUE_MENTIONED: {
     label: "Issue mentioned",
     description: "When you are referenced directly on an issue.",
-    badgeTone: "bg-indigo-50 text-indigo-700 border-indigo-200",
+    badgeTone:
+      "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300",
     icon: AtSign,
   },
   COMMENT_MENTIONED: {
     label: "Comment mention",
     description: "When someone @mentions you in a comment.",
-    badgeTone: "bg-purple-50 text-purple-700 border-purple-200",
+    badgeTone:
+      "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-800/70 dark:bg-purple-950/60 dark:text-purple-300",
     icon: AtSign,
   },
   COMMENT_REPLIED: {
     label: "Comment reply",
     description: "When someone replies to your comment or active thread.",
-    badgeTone: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    badgeTone:
+      "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300",
     icon: MessageSquareReply,
   },
   COMMENT_CREATED: {
     label: "New comment",
     description: "When a relevant new comment is added to your issue.",
-    badgeTone: "bg-slate-100 text-slate-700 border-slate-200",
+    badgeTone: "border-border bg-muted text-muted-foreground",
     icon: MessageSquare,
   },
   ISSUE_STATUS_CHANGED: {
     label: "Status changed",
     description: "When an issue assigned or reported by you changes status.",
-    badgeTone: "bg-amber-50 text-amber-800 border-amber-200",
+    badgeTone:
+      "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300",
     icon: GitCommitHorizontal,
   },
   ISSUE_PRIORITY_CHANGED: {
     label: "Priority changed",
     description: "When issue priority changes on an assigned or reported item.",
-    badgeTone: "bg-rose-50 text-rose-700 border-rose-200",
+    badgeTone:
+      "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/70 dark:bg-rose-950/60 dark:text-rose-300",
     icon: AlertTriangle,
   },
   ISSUE_DUE_DATE_CHANGED: {
     label: "Due date changed",
     description: "When an issue due date is updated or cleared.",
-    badgeTone: "bg-cyan-50 text-cyan-800 border-cyan-200",
+    badgeTone:
+      "border-cyan-200 bg-cyan-50 text-cyan-800 dark:border-cyan-800/70 dark:bg-cyan-950/60 dark:text-cyan-300",
     icon: CalendarClock,
   },
 };
@@ -73,7 +80,7 @@ export function getNotificationMeta(eventType: string): NotificationEventMeta {
     NOTIFICATION_EVENT_META[eventType as NotificationEventType] ?? {
       label: eventType.replace(/_/g, " "),
       description: "Workspace notification update.",
-      badgeTone: "bg-slate-100 text-slate-700 border-slate-200",
+      badgeTone: "border-border bg-muted text-muted-foreground",
       icon: Bell,
     }
   );

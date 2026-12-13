@@ -61,7 +61,7 @@ export function AuditLogsPage() {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
                 >
                   <div>
-                    <p className="font-mono font-semibold text-slate-900">{evt.action}</p>
+                    <p className="font-mono font-semibold text-foreground">{evt.action}</p>
                     <p className="text-muted-foreground">
                       Actor: {evt.actor_email ?? "system"} • {evt.resource_type}
                       {evt.resource_id ? ` (${evt.resource_id})` : ""}

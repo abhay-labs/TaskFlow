@@ -178,7 +178,7 @@ export function ScrumBacklogView({
   if (isError || !overview) {
     return (
       <Card>
-        <CardContent className="py-8 text-sm text-rose-700">
+        <CardContent className="py-8 text-sm text-destructive">
           {error instanceof Error ? error.message : "Backlog unavailable."}
         </CardContent>
       </Card>
@@ -230,10 +230,10 @@ export function ScrumBacklogView({
       {banner && (
         <div
           data-testid="scrum-banner"
-          className={`rounded-md border px-3 py-2 text-xs ${
+          className={`rounded-lg border px-3.5 py-2.5 text-xs ${
             banner.kind === "ok"
-              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-rose-200 bg-rose-50 text-rose-800"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-200"
+              : "border-destructive/30 bg-destructive/10 text-destructive"
           }`}
         >
           {banner.text}
@@ -241,7 +241,7 @@ export function ScrumBacklogView({
       )}
 
       {/* Search + Create Sprint */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-xs">
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
           <Input
@@ -295,7 +295,7 @@ export function ScrumBacklogView({
             <CardTitle className="text-base">Complete Sprint: {completingSprint.name}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <p className="text-xs text-slate-700">
+            <p className="text-xs text-muted-foreground">
               {completingSprint.issue_count} total issues · {completingSprint.completed_story_points}{" "}
               / {completingSprint.total_story_points} story points done. Choose where unfinished
               issues should go:
@@ -323,7 +323,7 @@ export function ScrumBacklogView({
                   />
                   Roll over to Planned Sprint:
                   <select
-                    className="ml-1 rounded border bg-white px-2 py-1"
+                    className="ml-1 rounded border border-input bg-card px-2 py-1 text-foreground"
                     value={rolloverSprintId}
                     onChange={(e) => setRolloverSprintId(e.target.value)}
                   >
@@ -403,7 +403,7 @@ export function ScrumBacklogView({
                   variant="outline"
                   onClick={() => cancelSprintMutation.mutate(sp.id)}
                 >
-                  <XCircle className="mr-1 h-3.5 w-3.5 text-rose-600" />
+                  <XCircle className="mr-1 h-3.5 w-3.5 text-destructive" />
                   Cancel
                 </Button>
               </div>
@@ -411,14 +411,14 @@ export function ScrumBacklogView({
           </CardHeader>
           <CardContent className="space-y-2">
             {sp.issues.length === 0 ? (
-              <p className="rounded border border-dashed py-4 text-center text-xs text-muted-foreground">
+              <p className="rounded-lg border border-dashed border-border py-4 text-center text-xs text-muted-foreground">
                 No issues in this sprint yet. Move issues from the Backlog below.
               </p>
             ) : (
               sp.issues.map((iss, idx) => (
                 <div
                   key={iss.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted/35"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
@@ -428,7 +428,7 @@ export function ScrumBacklogView({
                       {iss.issue_key}
                     </Link>
                     <IssueTypeBadge type={iss.issue_type} />
-                    <span className="font-medium text-slate-900">{iss.summary}</span>
+                    <span className="font-medium text-foreground">{iss.summary}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <IssueStatusBadge status={iss.status} />
@@ -495,7 +495,7 @@ export function ScrumBacklogView({
                 required
               />
               <select
-                className="rounded-md border bg-white px-2 text-xs"
+                className="h-9 rounded-md border border-input bg-card px-2 text-xs text-foreground"
                 value={newType}
                 onChange={(e) => setNewType(e.target.value as IssueType)}
               >
@@ -504,7 +504,7 @@ export function ScrumBacklogView({
                 <option value="BUG">BUG</option>
               </select>
               <select
-                className="rounded-md border bg-white px-2 text-xs"
+                className="h-9 rounded-md border border-input bg-card px-2 text-xs text-foreground"
                 value={newPriority}
                 onChange={(e) => setNewPriority(e.target.value as IssuePriority)}
               >
@@ -537,7 +537,7 @@ export function ScrumBacklogView({
               {overview.backlog_issues.map((iss, idx) => (
                 <div
                   key={iss.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-xs"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2 text-xs hover:bg-muted/35"
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <Link
@@ -547,7 +547,7 @@ export function ScrumBacklogView({
                       {iss.issue_key}
                     </Link>
                     <IssueTypeBadge type={iss.issue_type} />
-                    <span className="font-medium text-slate-900">{iss.summary}</span>
+                    <span className="font-medium text-foreground">{iss.summary}</span>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <IssueStatusBadge status={iss.status} />
@@ -580,7 +580,7 @@ export function ScrumBacklogView({
                     {canManageSprints && overview.sprints.length > 0 && (
                       <select
                         aria-label={`Assign ${iss.issue_key} to sprint`}
-                        className="h-7 rounded border bg-white px-2 text-xs"
+                        className="h-7 rounded border border-input bg-card px-2 text-xs text-foreground"
                         defaultValue=""
                         onChange={(e) => {
                           if (e.target.value) {

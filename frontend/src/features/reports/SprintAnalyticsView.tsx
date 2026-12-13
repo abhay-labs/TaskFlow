@@ -107,13 +107,13 @@ export function SprintAnalyticsView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-white p-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-xs">
         <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2 text-xs">
-            <span className="font-medium text-slate-600">Board</span>
+            <span className="font-medium text-muted-foreground">Board</span>
             <select
               aria-label="Select board"
-              className="h-8 rounded-md border bg-white px-2.5 text-xs"
+              className="h-8 rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
               value={selectedBoardId}
               onChange={(e) => {
                 setSelectedBoardId(e.target.value);
@@ -130,10 +130,10 @@ export function SprintAnalyticsView({
 
           {sprintOptions.length > 0 && (
             <div className="flex items-center gap-2 text-xs">
-              <span className="font-medium text-slate-600">Sprint</span>
+              <span className="font-medium text-muted-foreground">Sprint</span>
               <select
                 aria-label="Select sprint"
-                className="h-8 rounded-md border bg-white px-2.5 text-xs"
+                className="h-8 rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
                 value={selectedSprintId}
                 onChange={(e) => setSelectedSprintId(e.target.value)}
               >
@@ -176,8 +176,8 @@ export function SprintAnalyticsView({
       </div>
 
       {velError && (
-        <Card className="border-rose-200 bg-rose-50/50">
-          <CardContent className="py-4 text-sm text-rose-700">
+        <Card className="border-destructive/30 bg-destructive/10">
+          <CardContent className="py-4 text-sm text-destructive">
             {velErrObj instanceof Error ? velErrObj.message : "Failed to load sprint velocity report."}
           </CardContent>
         </Card>
@@ -208,35 +208,49 @@ export function SprintAnalyticsView({
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-5">
-              <div className="rounded-md bg-slate-50 p-2.5">
+              <div className="rounded-lg border border-border bg-muted/40 p-2.5">
                 <p className="text-muted-foreground">Done / Total Issues</p>
-                <p className="mt-0.5 text-lg font-bold text-slate-900">
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-foreground">
                   {progress.done_issues} / {progress.total_issues}
                 </p>
-                <p className="text-[11px] text-emerald-700">{progress.completion_percent}% issues</p>
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                  {progress.completion_percent}% issues
+                </p>
               </div>
-              <div className="rounded-md bg-slate-50 p-2.5">
+              <div className="rounded-lg border border-border bg-muted/40 p-2.5">
                 <p className="text-muted-foreground">Story Points</p>
-                <p className="mt-0.5 text-lg font-bold text-indigo-700">
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-primary">
                   {progress.completed_story_points} / {progress.total_story_points}
                 </p>
                 <p className="text-[11px] text-muted-foreground">{progress.points_completion_percent}% pts</p>
               </div>
-              <div className="rounded-md bg-slate-50 p-2.5">
+              <div className="rounded-lg border border-border bg-muted/40 p-2.5">
                 <p className="text-muted-foreground">In Progress</p>
-                <p className="mt-0.5 text-lg font-bold text-sky-700">{progress.in_progress_issues}</p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-sky-700 dark:text-sky-400">
+                  {progress.in_progress_issues}
+                </p>
                 <p className="text-[11px] text-muted-foreground">{progress.todo_issues} to do</p>
               </div>
-              <div className="rounded-md bg-slate-50 p-2.5">
+              <div className="rounded-lg border border-border bg-muted/40 p-2.5">
                 <p className="text-muted-foreground">Remaining Points</p>
-                <p className="mt-0.5 text-lg font-bold text-slate-800">{progress.remaining_story_points}</p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-foreground">
+                  {progress.remaining_story_points}
+                </p>
               </div>
-              <div className={`rounded-md p-2.5 ${progress.blocked_issues > 0 ? "bg-rose-50" : "bg-slate-50"}`}>
+              <div
+                className={`rounded-lg border p-2.5 ${
+                  progress.blocked_issues > 0
+                    ? "border-rose-200 bg-rose-50/70 dark:border-rose-800/70 dark:bg-rose-950/35"
+                    : "border-border bg-muted/40"
+                }`}
+              >
                 <p className="flex items-center gap-1 text-muted-foreground">
-                  <AlertTriangle className="h-3.5 w-3.5 text-rose-600" />
+                  <AlertTriangle className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
                   Blocked
                 </p>
-                <p className="mt-0.5 text-lg font-bold text-rose-700">{progress.blocked_issues}</p>
+                <p className="mt-0.5 text-lg font-bold tabular-nums text-rose-700 dark:text-rose-400">
+                  {progress.blocked_issues}
+                </p>
               </div>
             </div>
           </CardContent>
@@ -265,7 +279,7 @@ export function SprintAnalyticsView({
         ) : (
           <Card>
             <CardContent className="flex flex-col items-center justify-center py-10 text-center text-sm text-muted-foreground">
-              <Flame className="mb-2 h-5 w-5 text-slate-400" />
+              <Flame className="mb-2 h-5 w-5 text-muted-foreground" />
               Select a sprint to inspect its burndown chart.
             </CardContent>
           </Card>

@@ -1,6 +1,6 @@
-import { FormEvent, useCallback, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, BarChart3, GitMerge, Kanban, Plus, Radio } from "lucide-react";
+import { BarChart3, GitMerge, Kanban, Plus, Radio } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,11 @@ import { stage3Api } from "@/services/stage3-api";
 import { stage4Api } from "@/services/stage4-api";
 import type { BoardType, BoardVisibility, RealtimeEventEnvelope } from "@/types/stage4";
 
-export function ProjectBoardsPage() {
+interface ProjectBoardsPageProps {
+  initialMode?: "board" | "backlog" | "sprints";
+}
+
+export function ProjectBoardsPage({ initialMode = "board" }: ProjectBoardsPageProps) {
   const { projectId = "", boardId: routeBoardId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -22,7 +26,13 @@ export function ProjectBoardsPage() {
   const orgId = searchParams.get("org") || activeOrgId;
   const queryClient = useQueryClient();
 
-  const [tab, setTab] = useState<"board" | "backlog">("board");
+  const [tab, setTab] = useState<"board" | "backlog">(
+    initialMode === "backlog" ? "backlog" : "board",
+  );
+
+  useEffect(() => {
+    setTab(initialMode === "backlog" ? "backlog" : "board");
+  }, [initialMode]);
   const [showCreate, setShowCreate] = useState(false);
   const [newBoardName, setNewBoardName] = useState("");
   const [newBoardType, setNewBoardType] = useState<BoardType>("KANBAN");
@@ -49,7 +59,12 @@ export function ProjectBoardsPage() {
   });
 
   const activeBoard =
-    boards.find((b) => b.id === routeBoardId) || boards.find((b) => b.is_default) || boards[0];
+    boards.find((b) => b.id === routeBoardId) ||
+    ((initialMode === "backlog" || initialMode === "sprints")
+      ? boards.find((b) => b.board_type === "SCRUM")
+      : undefined) ||
+    boards.find((b) => b.is_default) ||
+    boards[0];
 
   const handleRealtimeEvent = useCallback(
     (_evt: RealtimeEventEnvelope) => {
@@ -103,17 +118,16 @@ export function ProjectBoardsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <Link
-            to={`/projects/${projectId}?org=${encodeURIComponent(orgId)}`}
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-slate-900"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Back to {project?.name || "Project"}
-          </Link>
-          <div className="mt-1 flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
               <Kanban className="h-5 w-5 text-primary" />
-              {activeBoard ? activeBoard.name : "Project Boards"}
+              {activeBoard
+                ? initialMode === "backlog" && activeBoard.board_type === "SCRUM"
+                  ? `${activeBoard.name} — Backlog`
+                  : initialMode === "sprints" && activeBoard.board_type === "SCRUM"
+                    ? `${activeBoard.name} — Active Sprints`
+                    : activeBoard.name
+                : "Project Boards"}
             </h1>
             {activeBoard && (
               <>
@@ -123,7 +137,7 @@ export function ProjectBoardsPage() {
                   variant="outline"
                   className={
                     wsStatus === "connected"
-                      ? "border-emerald-300 bg-emerald-50 text-emerald-700"
+                      ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300"
                       : "text-muted-foreground"
                   }
                 >
@@ -139,7 +153,7 @@ export function ProjectBoardsPage() {
           {boards.length > 0 && (
             <select
               aria-label="Switch board"
-              className="h-9 rounded-md border bg-white px-2.5 text-sm"
+              className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               value={activeBoard?.id || ""}
               onChange={(e) => {
                 setTab("board");
@@ -181,7 +195,7 @@ export function ProjectBoardsPage() {
       </div>
 
       {errMsg && (
-        <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+        <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive">
           {errMsg}
         </div>
       )}
@@ -201,7 +215,7 @@ export function ProjectBoardsPage() {
               />
               <select
                 aria-label="Board Type"
-                className="rounded-md border bg-white px-2 text-sm"
+                className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
                 value={newBoardType}
                 onChange={(e) => setNewBoardType(e.target.value as BoardType)}
               >
@@ -210,7 +224,7 @@ export function ProjectBoardsPage() {
               </select>
               <select
                 aria-label="Board Visibility"
-                className="rounded-md border bg-white px-2 text-sm"
+                className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
                 value={newBoardVis}
                 onChange={(e) => setNewBoardVis(e.target.value as BoardVisibility)}
               >
@@ -220,7 +234,7 @@ export function ProjectBoardsPage() {
               </select>
               <select
                 aria-label="Workflow"
-                className="rounded-md border bg-white px-2 text-sm"
+                className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
                 value={newWorkflowId}
                 onChange={(e) => setNewWorkflowId(e.target.value)}
               >
@@ -250,7 +264,7 @@ export function ProjectBoardsPage() {
       ) : (
         <>
           {activeBoard.board_type === "SCRUM" && (
-            <div className="flex gap-2 border-b pb-2">
+            <div className="flex gap-2 border-b border-border pb-2.5">
               <Button
                 size="sm"
                 variant={tab === "board" ? "default" : "outline"}

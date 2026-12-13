@@ -16,8 +16,12 @@ import { MembersPage } from "@/features/organizations/MembersPage";
 import { OrganizationOverviewPage } from "@/features/organizations/OrganizationOverviewPage";
 import { OrganizationSettingsPage } from "@/features/organizations/OrganizationSettingsPage";
 import { GuestProjectsPage } from "@/features/projects/GuestProjectsPage";
+import { ProjectComponentsPage } from "@/features/projects/ProjectComponentsPage";
 import { ProjectDetailPage } from "@/features/projects/ProjectDetailPage";
+import { ProjectPeoplePage } from "@/features/projects/ProjectPeoplePage";
 import { ProjectSettingsPage } from "@/features/projects/ProjectSettingsPage";
+import { ProjectSummaryPage } from "@/features/projects/ProjectSummaryPage";
+import { ProjectWorkspaceLayout } from "@/features/projects/ProjectWorkspaceLayout";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
 import { ProjectBoardsPage } from "@/features/boards/ProjectBoardsPage";
 import { WorkflowSettingsPage } from "@/features/workflows/WorkflowSettingsPage";
@@ -64,15 +68,22 @@ export function AppRoutesSwitch() {
           <Route path="/settings/notifications" element={<NotificationPreferencesPage />} />
           <Route path="/guest/projects" element={<GuestProjectsPage />} />
           <Route path="/my-issues" element={<MyIssuesPage />} />
-          <Route path="/projects/:projectId" element={<ProjectDetailPage />} />
-          <Route path="/projects/:projectId/boards" element={<ProjectBoardsPage />} />
-          <Route path="/projects/:projectId/boards/:boardId" element={<ProjectBoardsPage />} />
-          <Route path="/projects/:projectId/workflows" element={<WorkflowSettingsPage />} />
-          <Route path="/projects/:projectId/issues" element={<ProjectIssuesPage />} />
-          <Route path="/projects/:projectId/issues/:issueId" element={<IssueDetailPage />} />
-          <Route path="/projects/:projectId/reports" element={<ProjectAnalyticsDashboardPage />} />
-          <Route path="/projects/:projectId/automation" element={<AutomationRulesPage />} />
-          <Route path="/projects/:projectId/settings" element={<ProjectSettingsPage />} />
+          <Route path="/projects/:projectId" element={<ProjectWorkspaceLayout />}>
+            <Route index element={<ProjectDetailPage />} />
+            <Route path="summary" element={<ProjectSummaryPage />} />
+            <Route path="boards" element={<ProjectBoardsPage />} />
+            <Route path="boards/:boardId" element={<ProjectBoardsPage />} />
+            <Route path="backlog" element={<ProjectBoardsPage initialMode="backlog" />} />
+            <Route path="sprints" element={<ProjectBoardsPage initialMode="sprints" />} />
+            <Route path="workflows" element={<WorkflowSettingsPage />} />
+            <Route path="issues" element={<ProjectIssuesPage />} />
+            <Route path="issues/:issueId" element={<IssueDetailPage />} />
+            <Route path="reports" element={<ProjectAnalyticsDashboardPage />} />
+            <Route path="components" element={<ProjectComponentsPage />} />
+            <Route path="people" element={<ProjectPeoplePage />} />
+            <Route path="automation" element={<AutomationRulesPage />} />
+            <Route path="settings" element={<ProjectSettingsPage />} />
+          </Route>
 
           <Route element={<ProtectedRoute disallowGuest />}>
             <Route path="/overview" element={<OrganizationOverviewPage />} />

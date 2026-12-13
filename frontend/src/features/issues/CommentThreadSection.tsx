@@ -1,8 +1,13 @@
 import { Fragment, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, CornerDownRight, MessageSquare } from "lucide-react";
+import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Pagination } from "@/components/ui/table";
 import { stage5bApi } from "@/services/stage5b-api";
 import type {
   CommentMentionRead,
@@ -86,20 +91,19 @@ function MentionComposer({
 
   return (
     <div className="relative">
-      <textarea
+      <Textarea
         rows={rows}
         required={required}
         aria-label={ariaLabel}
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-md border border-input bg-white px-3 py-2 text-sm"
       />
       {debouncedQuery && (isFetching || candidates.length > 0) && (
         <div
           role="listbox"
           aria-label="Mention suggestions"
-          className="absolute left-0 right-0 z-20 mt-1 max-h-48 overflow-y-auto rounded-md border bg-white shadow-lg"
+          className="absolute left-0 right-0 z-20 mt-1 max-h-48 overflow-y-auto rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
         >
           {isFetching && candidates.length === 0 ? (
             <div className="px-3 py-2 text-xs text-muted-foreground">Searching project members...</div>
@@ -110,9 +114,9 @@ function MentionComposer({
                 type="button"
                 role="option"
                 onClick={() => selectCandidate(cand)}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-slate-100"
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:bg-muted"
               >
-                <span className="font-medium text-slate-900">@{cand.full_name}</span>
+                <span className="font-medium text-foreground">@{cand.full_name}</span>
                 <span className="truncate text-[11px] text-muted-foreground">
                   {cand.disambiguator}
                 </span>
@@ -141,7 +145,7 @@ function renderHighlightedContent(content: string, mentions: CommentMentionRead[
     tokens.includes(part) ? (
       <span
         key={idx}
-        className="inline-block rounded bg-sky-100 px-1 py-0.5 font-medium text-sky-900"
+        className="inline-block rounded bg-indigo-50 px-1 py-0.5 font-medium text-indigo-800 dark:bg-indigo-950/70 dark:text-indigo-200"
       >
         {part}
       </span>
@@ -199,20 +203,31 @@ function CommentNode({
   const depth = comment.thread_depth ?? 0;
   const replies = comment.replies ?? [];
   const isDeleted = Boolean(comment.is_deleted);
-  const canModify = !isArchived && !isDeleted && (comment.author_id === currentUserId || canModerateComments);
-  const canReplyToThis = canComment && !isArchived && !isDeleted && depth < 4 && !(isGuest && comment.visibility === "INTERNAL");
+  const canModify =
+    !isArchived && !isDeleted && (comment.author_id === currentUserId || canModerateComments);
+  const canReplyToThis =
+    canComment &&
+    !isArchived &&
+    !isDeleted &&
+    depth < 4 &&
+    !(isGuest && comment.visibility === "INTERNAL");
 
   return (
-    <div className={depth > 0 ? "mt-2 border-l-2 border-slate-200 pl-3" : ""}>
+    <div className={depth > 0 ? "mt-2 border-l-2 border-border pl-3.5" : ""}>
       <div
-        className={`rounded-lg border p-3 text-sm ${
-          isDeleted ? "bg-slate-50/80 border-dashed" : "bg-white"
+        className={`rounded-lg border p-3.5 text-sm ${
+          isDeleted ? "border-dashed border-border bg-muted/40" : "border-border bg-card"
         }`}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            {depth > 0 && <CornerDownRight className="h-3.5 w-3.5 text-slate-400" />}
-            <span className={`font-semibold ${isDeleted ? "text-slate-500 italic" : "text-slate-900"}`}>
+            {depth > 0 && <CornerDownRight className="h-3.5 w-3.5 text-muted-foreground" />}
+            {!isDeleted && <Avatar name={comment.author.full_name} size="xs" />}
+            <span
+              className={`font-semibold ${
+                isDeleted ? "italic text-muted-foreground" : "text-foreground"
+              }`}
+            >
               {isDeleted ? "Deleted Comment" : comment.author.full_name}
             </span>
             <Badge variant={comment.visibility === "INTERNAL" ? "secondary" : "outline"}>
@@ -225,13 +240,13 @@ function CommentNode({
               <span className="text-[11px] text-muted-foreground">(edited)</span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
             <span>{new Date(comment.created_at).toLocaleString()}</span>
             {canReplyToThis && (
               <button
                 type="button"
                 onClick={() => setReplyOpen((prev) => !prev)}
-                className="text-sky-700 hover:underline"
+                className="font-medium text-primary hover:underline"
               >
                 Reply
               </button>
@@ -245,14 +260,14 @@ function CommentNode({
                     setEditText(comment.content);
                     setEditMentions(comment.mentions ?? []);
                   }}
-                  className="text-primary hover:underline"
+                  className="font-medium text-primary hover:underline"
                 >
                   Edit
                 </button>
                 <button
                   type="button"
                   onClick={() => onDelete(comment.id)}
-                  className="text-rose-600 hover:underline"
+                  className="font-medium text-destructive hover:underline"
                 >
                   Delete
                 </button>
@@ -262,7 +277,7 @@ function CommentNode({
         </div>
 
         {editing ? (
-          <div className="mt-2 space-y-2">
+          <div className="mt-2.5 space-y-2">
             <MentionComposer
               orgId={orgId}
               projectId={projectId}
@@ -278,7 +293,7 @@ function CommentNode({
             <div className="flex gap-2">
               <Button
                 type="button"
-                size="sm"
+                size="xs"
                 disabled={submittingEdit}
                 onClick={async () => {
                   const mIds = extractActiveMentionIds(editText, editMentions);
@@ -294,7 +309,7 @@ function CommentNode({
               </Button>
               <Button
                 type="button"
-                size="sm"
+                size="xs"
                 variant="outline"
                 onClick={() => setEditing(false)}
               >
@@ -303,9 +318,9 @@ function CommentNode({
             </div>
           </div>
         ) : isDeleted ? (
-          <p className="mt-2 italic text-slate-500">[Comment deleted]</p>
+          <p className="mt-2 italic text-muted-foreground">[Comment deleted]</p>
         ) : (
-          <p className="mt-2 whitespace-pre-wrap text-slate-700">
+          <p className="mt-2 whitespace-pre-wrap text-foreground/90 leading-relaxed">
             {renderHighlightedContent(comment.content, comment.mentions)}
           </p>
         )}
@@ -327,7 +342,7 @@ function CommentNode({
               setReplyOpen(false);
               setCollapsed(false);
             }}
-            className="mt-3 space-y-2 rounded-md border bg-slate-50 p-2.5"
+            className="mt-3 space-y-2 rounded-lg border border-border bg-muted/40 p-3"
           >
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span>Replying to {isDeleted ? "thread" : comment.author.full_name}</span>
@@ -347,12 +362,12 @@ function CommentNode({
               ariaLabel="Reply comment content"
             />
             <div className="flex gap-2">
-              <Button type="submit" size="sm" disabled={submittingReply}>
+              <Button type="submit" size="xs" loading={submittingReply}>
                 {submittingReply ? "Posting..." : "Post Reply"}
               </Button>
               <Button
                 type="button"
-                size="sm"
+                size="xs"
                 variant="outline"
                 onClick={() => setReplyOpen(false)}
               >
@@ -363,11 +378,11 @@ function CommentNode({
         )}
 
         {replies.length > 0 && (
-          <div className="mt-2">
+          <div className="mt-2.5">
             <button
               type="button"
               onClick={() => setCollapsed((c) => !c)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-slate-900"
+              className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
             >
               {collapsed ? (
                 <>
@@ -488,7 +503,7 @@ export function CommentThreadSection({
             setCommentText("");
             setSelectedMentions([]);
           }}
-          className="space-y-2 rounded-lg border bg-slate-50 p-3"
+          className="space-y-2.5 rounded-lg border border-border bg-muted/35 p-3"
         >
           <MentionComposer
             orgId={orgId}
@@ -507,25 +522,25 @@ export function CommentThreadSection({
             required
           />
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <span>Visibility:</span>
               {canViewInternalComments ? (
-                <select
+                <Select
                   aria-label="Comment visibility"
                   value={commentVisibility}
                   onChange={(e) =>
                     setCommentVisibility(e.target.value as "INTERNAL" | "EXTERNAL")
                   }
-                  className="h-8 rounded border border-input bg-white px-2 text-xs"
+                  className="h-8 w-56 px-2 text-xs"
                 >
                   <option value="INTERNAL">INTERNAL (Team Only)</option>
                   <option value="EXTERNAL">EXTERNAL (Visible to Guests)</option>
-                </select>
+                </Select>
               ) : (
                 <Badge variant="outline">EXTERNAL Only</Badge>
               )}
             </div>
-            <Button type="submit" size="sm" disabled={isCreating}>
+            <Button type="submit" size="sm" loading={isCreating}>
               {isCreating ? "Posting..." : "Post Comment"}
             </Button>
           </div>
@@ -534,12 +549,12 @@ export function CommentThreadSection({
 
       {isLoadingComments ? (
         <div className="space-y-2 py-2">
-          <div className="h-14 animate-pulse rounded-md bg-slate-100" />
-          <div className="h-14 animate-pulse rounded-md bg-slate-100" />
+          <Skeleton className="h-14 w-full" />
+          <Skeleton className="h-14 w-full" />
         </div>
       ) : !commentsPage || commentsPage.items.length === 0 ? (
-        <div className="flex flex-col items-center gap-1 py-6 text-center text-sm text-muted-foreground">
-          <MessageSquare className="h-5 w-5 text-slate-400" />
+        <div className="flex flex-col items-center gap-1.5 py-6 text-center text-sm text-muted-foreground">
+          <MessageSquare className="h-5 w-5 text-muted-foreground/70" />
           <p>No comments yet.</p>
         </div>
       ) : (
@@ -572,31 +587,12 @@ export function CommentThreadSection({
           ))}
 
           {commentsPage.total_pages > 1 && (
-            <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
-              <span>
-                Page {commentsPage.page} of {commentsPage.total_pages} ({commentsPage.total} threads)
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={commentPage <= 1}
-                  onClick={() => onCommentPageChange(commentPage - 1)}
-                >
-                  Previous
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={commentPage >= commentsPage.total_pages}
-                  onClick={() => onCommentPageChange(commentPage + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
+            <Pagination
+              page={commentPage || commentsPage.page}
+              totalPages={commentsPage.total_pages}
+              totalItems={commentsPage.total}
+              onPageChange={onCommentPageChange}
+            />
           )}
         </div>
       )}

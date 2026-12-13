@@ -1,5 +1,7 @@
+import { ShieldAlert } from "lucide-react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/AuthContext";
 
 interface ProtectedRouteProps {
@@ -18,8 +20,13 @@ export function ProtectedRoute({
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-muted-foreground">
-        Loading workspace session...
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-background px-4 text-sm text-muted-foreground">
+        <div className="w-full max-w-sm space-y-2.5 rounded-xl border border-border bg-card p-6 shadow-card">
+          <Skeleton className="h-5 w-36" />
+          <Skeleton className="h-3.5 w-full" />
+          <Skeleton className="h-3.5 w-2/3" />
+          <p className="pt-2 text-xs text-muted-foreground">Loading workspace session...</p>
+        </div>
       </div>
     );
   }
@@ -51,8 +58,9 @@ function AccessDenied({ message }: { message: string }) {
   return (
     <div className="mx-auto max-w-xl py-10">
       <Card className="border-destructive/30">
-        <CardHeader>
-          <CardTitle className="text-destructive">Access Restricted</CardTitle>
+        <CardHeader className="flex flex-row items-center gap-2.5">
+          <ShieldAlert className="h-5 w-5 text-destructive" />
+          <CardTitle className="text-base text-destructive">Access Restricted</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">{message}</p>

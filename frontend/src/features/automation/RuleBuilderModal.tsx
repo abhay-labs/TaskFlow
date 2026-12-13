@@ -175,18 +175,18 @@ function ConditionGroupEditor({
 
   return (
     <div
-      className={`space-y-2 rounded-md border p-3 ${
-        depth === 1 ? "bg-slate-50/70" : "border-indigo-200 bg-white"
+      className={`space-y-2.5 rounded-lg border p-3.5 ${
+        depth === 1 ? "border-border bg-muted/40" : "border-primary/40 bg-card"
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="font-semibold text-slate-800">
+          <span className="font-semibold text-foreground">
             {depth === 1 ? "Conditions" : `Nested Group (Depth ${depth})`}
           </span>
           <select
             aria-label={depth === 1 ? "Condition combinator" : `Nested combinator depth ${depth}`}
-            className="h-7 rounded border bg-white px-2 text-xs"
+            className="h-7 rounded border border-input bg-card px-2 text-xs text-foreground"
             value={group.op}
             onChange={(e) => onChange({ ...group, op: e.target.value as "AND" | "OR" })}
           >
@@ -208,7 +208,7 @@ function ConditionGroupEditor({
             <button
               type="button"
               onClick={onRemove}
-              className="rounded p-1 text-rose-600 hover:bg-rose-50"
+              className="rounded p-1 text-destructive hover:bg-destructive/10"
               aria-label={`Remove nested group depth ${depth}`}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -249,11 +249,11 @@ function ConditionGroupEditor({
             return (
               <div
                 key={`pred-${depth}-${idx}`}
-                className="flex flex-wrap items-center gap-2 rounded border bg-white p-2"
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card p-2"
               >
                 <select
                   aria-label={`Condition field ${depth}.${idx + 1}`}
-                  className="h-8 rounded border bg-white px-2 text-xs"
+                  className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                   value={pred.field}
                   onChange={(e) => {
                     const nextRules = [...group.rules];
@@ -269,7 +269,7 @@ function ConditionGroupEditor({
                 </select>
                 <select
                   aria-label={`Condition operator ${depth}.${idx + 1}`}
-                  className="h-8 rounded border bg-white px-2 text-xs"
+                  className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                   value={pred.op}
                   onChange={(e) => {
                     const nextRules = [...group.rules];
@@ -301,7 +301,7 @@ function ConditionGroupEditor({
                   onClick={() =>
                     onChange({ ...group, rules: group.rules.filter((_, i) => i !== idx) })
                   }
-                  className="ml-auto rounded p-1 text-rose-600 hover:bg-rose-50"
+                  className="ml-auto rounded p-1 text-destructive hover:bg-destructive/10"
                   aria-label={`Remove condition ${depth}.${idx + 1}`}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -418,17 +418,17 @@ export function RuleBuilderModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto">
-        <CardHeader className="flex flex-row items-center justify-between border-b pb-3">
-          <CardTitle className="text-lg">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-[2px]">
+      <Card className="max-h-[90vh] w-full max-w-3xl overflow-y-auto shadow-2xl">
+        <CardHeader className="flex flex-row items-center justify-between border-b border-border pb-3.5">
+          <CardTitle className="text-base font-semibold text-foreground">
             {existing ? `Edit Automation Rule: ${existing.name}` : "Create Automation Rule"}
           </CardTitle>
           <button
             type="button"
             aria-label="Close modal"
             onClick={onClose}
-            className="rounded p-1 text-slate-500 hover:bg-slate-100"
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <X className="h-4 w-4" />
           </button>
@@ -437,14 +437,14 @@ export function RuleBuilderModal({
         <CardContent className="pt-4">
           <form onSubmit={handleSubmit} className="space-y-5 text-xs">
             {(localError || errorMessage) && (
-              <div className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-rose-700">
+              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
                 {localError || errorMessage}
               </div>
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Rule Name</label>
+                <label className="mb-1 block font-medium text-foreground">Rule Name</label>
                 <Input
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -453,10 +453,10 @@ export function RuleBuilderModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Trigger Event</label>
+                <label className="mb-1 block font-medium text-foreground">Trigger Event</label>
                 <select
                   aria-label="Trigger event"
-                  className="h-9 w-full rounded-md border bg-white px-2.5 text-xs"
+                  className="h-9 w-full rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
                   value={triggerEvent}
                   onChange={(e) => setTriggerEvent(e.target.value as AutomationTriggerEvent)}
                 >
@@ -468,7 +468,7 @@ export function RuleBuilderModal({
                 </select>
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Priority Order</label>
+                <label className="mb-1 block font-medium text-foreground">Priority Order</label>
                 <Input
                   type="number"
                   min={1}
@@ -478,10 +478,10 @@ export function RuleBuilderModal({
                 />
               </div>
               <div>
-                <label className="mb-1 block font-medium text-slate-700">Trigger Scope</label>
+                <label className="mb-1 block font-medium text-foreground">Trigger Scope</label>
                 <select
                   aria-label="Execution scope"
-                  className="h-9 w-full rounded-md border bg-white px-2.5 text-xs"
+                  className="h-9 w-full rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
                   value={executionScope}
                   onChange={(e) =>
                     setExecutionScope(e.target.value as "ALL_ISSUES" | "EXTERNAL_ONLY")
@@ -494,7 +494,7 @@ export function RuleBuilderModal({
             </div>
 
             <div>
-              <label className="mb-1 block font-medium text-slate-700">Description</label>
+              <label className="mb-1 block font-medium text-foreground">Description</label>
               <Input
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -504,7 +504,7 @@ export function RuleBuilderModal({
 
             {/* Conditions */}
             {astLocked ? (
-              <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900">
+              <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800/70 dark:bg-amber-950/45 dark:text-amber-200">
                 <p className="font-semibold">Complex Nested Condition Tree Locked</p>
                 <p className="mt-1">
                   This rule uses {initialStats.maxDepth} nesting levels / {initialStats.predicates} predicates. Existing nested conditions will be preserved verbatim on save to prevent destructive flattening.
@@ -521,9 +521,9 @@ export function RuleBuilderModal({
             )}
 
             {/* Actions */}
-            <div className="space-y-2 rounded-md border bg-slate-50/70 p-3">
+            <div className="space-y-2.5 rounded-lg border border-border bg-muted/40 p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-slate-800">Actions ({actions.length}/5)</span>
+                <span className="font-semibold text-foreground">Actions ({actions.length}/5)</span>
                 <div className="flex flex-wrap gap-1.5">
                   <Button type="button" size="sm" variant="outline" onClick={() => addAction("UPDATE_FIELDS")}>
                     + Field
@@ -545,15 +545,15 @@ export function RuleBuilderModal({
 
               <div className="space-y-2">
                 {actions.map((act, idx) => (
-                  <div key={idx} className="space-y-2 rounded border bg-white p-2.5">
+                  <div key={idx} className="space-y-2 rounded-lg border border-border bg-card p-2.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-800">
+                      <span className="font-semibold text-foreground">
                         {idx + 1}. {act.type}
                       </span>
                       <button
                         type="button"
                         onClick={() => setActions(actions.filter((_, i) => i !== idx))}
-                        className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                        className="rounded p-1 text-destructive hover:bg-destructive/10"
                         aria-label={`Remove action ${idx + 1}`}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -564,7 +564,7 @@ export function RuleBuilderModal({
                       <div className="grid gap-2 sm:grid-cols-3">
                         <select
                           aria-label={`Update priority ${idx + 1}`}
-                          className="h-8 rounded border bg-white px-2 text-xs"
+                          className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                           value={act.priority || ""}
                           onChange={(e) => {
                             const next = [...actions];
@@ -597,7 +597,7 @@ export function RuleBuilderModal({
                         {projectLabels.length > 0 && (
                           <select
                             aria-label={`Add label ${idx + 1}`}
-                            className="h-8 rounded border bg-white px-2 text-xs"
+                            className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                             value={act.add_label_ids?.[0] || ""}
                             onChange={(e) => {
                               const next = [...actions];
@@ -624,7 +624,7 @@ export function RuleBuilderModal({
                         {projectStatuses.length > 0 ? (
                           <select
                             aria-label={`Target status ${idx + 1}`}
-                            className="h-8 rounded border bg-white px-2 text-xs"
+                            className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                             value={act.target_status_key || ""}
                             onChange={(e) => {
                               const next = [...actions];
@@ -656,7 +656,7 @@ export function RuleBuilderModal({
                       <div className="grid gap-2 sm:grid-cols-2">
                         <select
                           aria-label={`Assign mode ${idx + 1}`}
-                          className="h-8 rounded border bg-white px-2 text-xs"
+                          className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                           value={act.mode}
                           onChange={(e) => {
                             const mode = e.target.value as "USER" | "REPORTER" | "UNASSIGN";
@@ -676,7 +676,7 @@ export function RuleBuilderModal({
                         {act.mode === "USER" && (
                           <select
                             aria-label={`Assign user ${idx + 1}`}
-                            className="h-8 rounded border bg-white px-2 text-xs"
+                            className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                             value={act.assignee_id || ""}
                             onChange={(e) => {
                               const next = [...actions];
@@ -708,7 +708,7 @@ export function RuleBuilderModal({
                         />
                         <select
                           aria-label={`Comment visibility ${idx + 1}`}
-                          className="h-8 rounded border bg-white px-2 text-xs"
+                          className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                           value={act.visibility}
                           onChange={(e) => {
                             const next = [...actions];
@@ -730,7 +730,7 @@ export function RuleBuilderModal({
                         <div className="grid gap-2 sm:grid-cols-3">
                           <select
                             aria-label={`Notification target ${idx + 1}`}
-                            className="h-8 rounded border bg-white px-2 text-xs"
+                            className="h-8 rounded border border-input bg-card px-2 text-xs text-foreground"
                             value={act.recipient_mode}
                             onChange={(e) => {
                               const mode = e.target.value as
@@ -766,7 +766,7 @@ export function RuleBuilderModal({
                         {act.recipient_mode === "USER" && (
                           <select
                             aria-label={`Notification user ${idx + 1}`}
-                            className="h-8 w-full rounded border bg-white px-2 text-xs"
+                            className="h-8 w-full rounded border border-input bg-card px-2 text-xs text-foreground"
                             value={act.user_id || ""}
                             onChange={(e) => {
                               const next = [...actions];
@@ -789,7 +789,7 @@ export function RuleBuilderModal({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t pt-3">
+            <div className="flex justify-end gap-2 border-t border-border pt-3">
               <Button type="button" variant="outline" onClick={onClose}>
                 Cancel
               </Button>

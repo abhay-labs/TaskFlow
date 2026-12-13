@@ -46,7 +46,7 @@ export function ExecutionHistoryPanel({
         <CardTitle className="text-base">Execution History ({total})</CardTitle>
         <select
           aria-label="Filter execution status"
-          className="h-8 rounded-md border bg-white px-2.5 text-xs"
+          className="h-8 rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
           value={statusFilter}
           onChange={(e) => onStatusFilterChange(e.target.value)}
         >
@@ -70,7 +70,7 @@ export function ExecutionHistoryPanel({
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b text-muted-foreground">
+                  <tr className="border-b border-border text-muted-foreground">
                     <th className="py-2 pr-3 font-medium">Timestamp</th>
                     <th className="py-2 pr-3 font-medium">Rule</th>
                     <th className="py-2 pr-3 font-medium">Status</th>
@@ -80,7 +80,7 @@ export function ExecutionHistoryPanel({
                     <th className="py-2 font-medium text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-border">
                   {executions.map((ex) => {
                     const rule = rulesById.get(ex.rule_id);
                     const isOrgWide =
@@ -92,10 +92,10 @@ export function ExecutionHistoryPanel({
                       isStatusRetryable && !blockedByProjectScope && Boolean(rule?.is_enabled);
                     return (
                       <tr key={ex.id}>
-                        <td className="whitespace-nowrap py-2 pr-3 text-slate-600">
+                        <td className="whitespace-nowrap py-2.5 pr-3 text-muted-foreground">
                           {new Date(ex.created_at).toLocaleString()}
                         </td>
-                        <td className="py-2 pr-3 font-medium text-slate-900">
+                        <td className="py-2.5 pr-3 font-medium text-foreground">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span>{ruleDisplayName}</span>
                             {isOrgWide && (
@@ -105,14 +105,14 @@ export function ExecutionHistoryPanel({
                             )}
                           </div>
                         </td>
-                        <td className="py-2 pr-3">
+                        <td className="py-2.5 pr-3">
                           <Badge variant={statusVariant(ex.status)}>{ex.status}</Badge>
                         </td>
-                        <td className="py-2 pr-3 font-mono">{ex.depth}</td>
-                        <td className="py-2 pr-3 font-mono">{ex.duration_ms}ms</td>
-                        <td className="max-w-xs py-2 pr-3 text-slate-600">
+                        <td className="py-2.5 pr-3 font-mono text-foreground">{ex.depth}</td>
+                        <td className="py-2.5 pr-3 font-mono text-foreground">{ex.duration_ms}ms</td>
+                        <td className="max-w-xs py-2.5 pr-3 text-muted-foreground">
                           {ex.error_message ? (
-                            <span className="text-rose-700">
+                            <span className="text-destructive">
                               {ex.error_code ? `[${ex.error_code}] ` : ""}
                               {ex.error_message}
                             </span>

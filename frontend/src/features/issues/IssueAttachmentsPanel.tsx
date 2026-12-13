@@ -15,6 +15,7 @@ import { ConfirmDialog } from "@/components/common/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiRequestError } from "@/services/api-client";
 import { stage5aApi } from "@/services/stage5a-api";
 import type { AttachmentRead } from "@/types/stage5a";
@@ -36,12 +37,12 @@ function formatBytes(bytes: number): string {
 
 function FileTypeIcon({ mimeType }: { mimeType: string }) {
   if (mimeType.startsWith("image/")) {
-    return <ImageIcon className="h-4 w-4 text-sky-600 shrink-0" />;
+    return <ImageIcon className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />;
   }
   if (mimeType === "application/zip" || mimeType.includes("spreadsheet") || mimeType.includes("word")) {
-    return <FileArchive className="h-4 w-4 text-amber-600 shrink-0" />;
+    return <FileArchive className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />;
   }
-  return <FileText className="h-4 w-4 text-slate-600 shrink-0" />;
+  return <FileText className="h-4 w-4 shrink-0 text-muted-foreground" />;
 }
 
 export function IssueAttachmentsPanel({
@@ -141,9 +142,9 @@ export function IssueAttachmentsPanel({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2 border-b py-3">
+      <CardHeader className="flex flex-row items-center justify-between gap-2 border-b border-border py-3.5">
         <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-          <Paperclip className="h-4 w-4 text-slate-600" />
+          <Paperclip className="h-4 w-4 text-primary" />
           Attachments ({attachments.length})
         </CardTitle>
         {canUpload && !isArchived && (
@@ -172,14 +173,14 @@ export function IssueAttachmentsPanel({
       </CardHeader>
       <CardContent className="space-y-3 pt-4">
         {uploadMut.isPending && (
-          <div className="space-y-1.5 rounded-md border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900">
+          <div className="space-y-1.5 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-200">
             <div className="flex items-center justify-between">
               <span className="font-medium">Uploading to secure object storage...</span>
-              <span>{uploadProgress}%</span>
+              <span className="tabular-nums">{uploadProgress}%</span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sky-200">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-sky-200 dark:bg-sky-900">
               <div
-                className="h-full bg-sky-600 transition-all"
+                className="h-full bg-sky-600 transition-all dark:bg-sky-400"
                 style={{ width: `${uploadProgress}%` }}
               />
             </div>
@@ -189,7 +190,7 @@ export function IssueAttachmentsPanel({
         {uploadError && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             <div className="flex items-center gap-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -198,7 +199,7 @@ export function IssueAttachmentsPanel({
             {failedFile && canUpload && !isArchived && (
               <Button
                 type="button"
-                size="sm"
+                size="xs"
                 variant="outline"
                 onClick={() => uploadMut.mutate(failedFile)}
               >
@@ -212,7 +213,7 @@ export function IssueAttachmentsPanel({
         {downloadError && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800"
+            className="flex items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
           >
             <span>{downloadError}</span>
             <button
@@ -231,17 +232,17 @@ export function IssueAttachmentsPanel({
           </p>
         ) : isLoading ? (
           <div className="space-y-2 py-2">
-            <div className="h-10 animate-pulse rounded-md bg-slate-100" />
-            <div className="h-10 animate-pulse rounded-md bg-slate-100" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
           </div>
         ) : isError ? (
-          <div className="flex items-center justify-between rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+          <div className="flex items-center justify-between rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
             <span>
               {error instanceof ApiRequestError
                 ? error.message
                 : "Unable to load issue attachments."}
             </span>
-            <Button type="button" size="sm" variant="outline" onClick={() => refetch()}>
+            <Button type="button" size="xs" variant="outline" onClick={() => refetch()}>
               Retry
             </Button>
           </div>
@@ -250,16 +251,16 @@ export function IssueAttachmentsPanel({
             No attachments uploaded yet. Supported types: images, PDF, text, CSV, Markdown, JSON, ZIP, Office docs.
           </p>
         ) : (
-          <ul className="divide-y rounded-md border">
+          <ul className="divide-y divide-border rounded-lg border border-border">
             {attachments.map((att) => (
               <li
                 key={att.id}
-                className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5 text-sm hover:bg-slate-50"
+                className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition-colors hover:bg-muted/40"
               >
                 <div className="flex min-w-0 items-center gap-2.5">
                   <FileTypeIcon mimeType={att.mime_type} />
                   <div className="min-w-0">
-                    <div className="truncate font-medium text-slate-900">
+                    <div className="truncate font-medium text-foreground">
                       {att.original_filename}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
@@ -278,7 +279,7 @@ export function IssueAttachmentsPanel({
                 <div className="flex items-center gap-1.5">
                   <Button
                     type="button"
-                    size="sm"
+                    size="xs"
                     variant="outline"
                     disabled={downloadingId === att.id}
                     aria-label={`Download ${att.original_filename}`}
@@ -290,11 +291,11 @@ export function IssueAttachmentsPanel({
                   {att.can_delete && !isArchived && (
                     <Button
                       type="button"
-                      size="sm"
+                      size="xs"
                       variant="outline"
                       disabled={deleteMut.isPending}
                       aria-label={`Delete ${att.original_filename}`}
-                      className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                      className="text-destructive hover:bg-destructive/10"
                       onClick={() => setConfirmDeleteAtt(att)}
                     >
                       <Trash2 className="h-3.5 w-3.5" />

@@ -85,14 +85,14 @@ export function NotificationBell() {
       {liveToast && (
         <div
           role="status"
-          className="hidden items-center gap-2 rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs text-blue-900 shadow-sm md:flex"
+          className="hidden items-center gap-2 rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-xs text-indigo-900 shadow-xs dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-200 xl:flex"
         >
           <span className="max-w-[200px] truncate font-medium">{liveToast.title}</span>
           <button
             type="button"
             aria-label="Dismiss notification alert"
             onClick={dismissLiveToast}
-            className="text-blue-700 hover:text-blue-950"
+            className="text-indigo-700 hover:text-indigo-950 dark:text-indigo-300 dark:hover:text-white"
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -101,21 +101,21 @@ export function NotificationBell() {
 
       <Button
         type="button"
-        variant="outline"
-        size="sm"
+        variant="ghost"
+        size="icon"
         aria-label={
           unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"
         }
         aria-expanded={open}
         aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
-        className="relative h-9 w-9 p-0"
+        className="relative h-8 w-8 rounded-md border border-border bg-card p-0 hover:bg-muted"
       >
-        <Bell className="h-4 w-4 text-slate-700" />
+        <Bell className="h-4 w-4 text-foreground" />
         {unreadCount > 0 && (
           <span
             data-testid="notification-unread-badge"
-            className="absolute -right-1.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-bold leading-4 text-white"
+            className="absolute -right-1.5 -top-1.5 flex min-w-[18px] items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-4 text-destructive-foreground shadow-xs"
           >
             {formatUnreadBadge(unreadCount)}
           </span>
@@ -126,32 +126,29 @@ export function NotificationBell() {
         <div
           role="dialog"
           aria-label="Notification inbox panel"
-          className="absolute right-0 top-11 z-50 w-80 rounded-lg border border-slate-200 bg-white shadow-lg sm:w-96"
+          className="absolute right-0 top-10 z-50 w-80 rounded-xl border border-border bg-popover text-popover-foreground shadow-xl sm:w-96"
         >
-          <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
+          <div className="flex items-center justify-between border-b border-border px-4 py-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Notifications</h2>
-              <p className="text-[11px] text-slate-500">
+              <h2 className="text-sm font-semibold text-foreground">Notifications</h2>
+              <p className="text-[11px] text-muted-foreground">
                 {wsStatus === "connected" ? "Live updates active" : "Synced via inbox API"}
               </p>
             </div>
-            <div className="flex items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={unreadCount === 0 || isMarkingAll}
-                onClick={handleMarkAll}
-                className="h-7 px-2 text-xs"
-              >
-                <CheckCheck className="mr-1 h-3.5 w-3.5" />
-                Mark all read
-              </Button>
-            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              disabled={unreadCount === 0 || isMarkingAll}
+              onClick={handleMarkAll}
+            >
+              <CheckCheck className="h-3.5 w-3.5" />
+              Mark all read
+            </Button>
           </div>
 
           {(recentError || unreadError || actionError) && (
-            <div className="flex items-center justify-between border-b border-red-100 bg-red-50 px-4 py-2 text-xs text-red-700">
+            <div className="flex items-center justify-between border-b border-destructive/20 bg-destructive/10 px-4 py-2 text-xs text-destructive">
               <span>{actionError || recentError || unreadError}</span>
               <button
                 type="button"
@@ -163,13 +160,13 @@ export function NotificationBell() {
             </div>
           )}
 
-          <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+          <div className="max-h-96 divide-y divide-border overflow-y-auto">
             {recentLoading ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+              <div className="p-6 text-center text-xs text-muted-foreground">
                 Loading notifications...
               </div>
             ) : recentNotifications.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
+              <div className="p-6 text-center text-xs text-muted-foreground">
                 No notifications yet.
               </div>
             ) : (
@@ -179,8 +176,8 @@ export function NotificationBell() {
                 return (
                   <div
                     key={item.id}
-                    className={`flex items-start gap-3 px-4 py-3 transition-colors ${
-                      item.is_read ? "bg-white" : "bg-blue-50/40"
+                    className={`flex items-start gap-3 px-4 py-3 transition-colors hover:bg-muted/40 ${
+                      item.is_read ? "bg-card" : "bg-primary/5"
                     }`}
                   >
                     <div
@@ -197,15 +194,15 @@ export function NotificationBell() {
                         {!item.is_read && (
                           <span
                             aria-label="Unread"
-                            className="h-2 w-2 shrink-0 rounded-full bg-blue-600"
+                            className="h-2 w-2 shrink-0 rounded-full bg-primary"
                           />
                         )}
-                        <p className="truncate text-xs font-semibold text-slate-900">
+                        <p className="truncate text-xs font-semibold text-foreground">
                           {item.title}
                         </p>
                       </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs text-slate-600">{item.body}</p>
-                      <p className="mt-1 text-[11px] text-slate-400">
+                      <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
+                      <p className="mt-1 text-[11px] text-muted-foreground/80">
                         {meta.label} · {formatNotificationTime(item.created_at)}
                       </p>
                     </button>
@@ -221,7 +218,7 @@ export function NotificationBell() {
                             setActionError("Unable to mark notification as read.");
                           }
                         }}
-                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100"
+                        className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
                       >
                         Read
                       </button>
@@ -232,11 +229,11 @@ export function NotificationBell() {
             )}
           </div>
 
-          <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+          <div className="flex items-center justify-between border-t border-border bg-muted/40 px-4 py-2.5 text-xs">
             <Link
               to="/notifications"
               onClick={() => setOpen(false)}
-              className="inline-flex items-center gap-1 font-medium text-blue-700 hover:underline"
+              className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
             >
               View all notifications
               <ExternalLink className="h-3 w-3" />
@@ -244,7 +241,7 @@ export function NotificationBell() {
             <Link
               to="/settings/notifications"
               onClick={() => setOpen(false)}
-              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 hover:underline"
+              className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
             >
               <Settings className="h-3.5 w-3.5" />
               Settings

@@ -1,4 +1,6 @@
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import type { CustomFieldDefinitionRead } from "@/types/stage3";
 
 interface CustomFieldInputsProps {
@@ -23,10 +25,10 @@ export function CustomFieldInputs({
         const label = (
           <label
             htmlFor={`cf-${def.field_key}`}
-            className="block text-xs font-medium text-slate-700"
+            className="block text-xs font-medium text-foreground"
           >
             {def.name}
-            {def.is_required && <span className="ml-1 text-rose-600">*</span>}
+            {def.is_required && <span className="ml-1 text-destructive">*</span>}
             <span className="ml-1.5 font-mono text-[10px] text-muted-foreground">
               ({def.field_type})
             </span>
@@ -35,7 +37,7 @@ export function CustomFieldInputs({
 
         if (def.field_type === "BOOLEAN") {
           return (
-            <div key={def.id} className="flex items-center justify-between rounded border px-3 py-2">
+            <div key={def.id} className="flex items-center justify-between rounded-lg border border-border bg-card px-3 py-2">
               {label}
               <input
                 id={`cf-${def.field_key}`}
@@ -43,7 +45,7 @@ export function CustomFieldInputs({
                 disabled={disabled}
                 checked={Boolean(val)}
                 onChange={(e) => onChange(def.field_key, e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300"
+                className="h-4 w-4 rounded border-input accent-primary"
               />
             </div>
           );
@@ -53,12 +55,11 @@ export function CustomFieldInputs({
           return (
             <div key={def.id} className="space-y-1">
               {label}
-              <select
+              <Select
                 id={`cf-${def.field_key}`}
                 disabled={disabled}
                 value={typeof val === "string" ? val : ""}
                 onChange={(e) => onChange(def.field_key, e.target.value || null)}
-                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm"
               >
                 <option value="">-- Select --</option>
                 {def.options.map((opt) => (
@@ -66,7 +67,7 @@ export function CustomFieldInputs({
                     {opt}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
           );
         }
@@ -76,15 +77,16 @@ export function CustomFieldInputs({
           return (
             <div key={def.id} className="space-y-1">
               {label}
-              <div className="flex flex-wrap gap-2 rounded-md border border-input p-2">
+              <div className="flex flex-wrap gap-2 rounded-md border border-input bg-card p-2">
                 {def.options.map((opt) => {
                   const checked = selected.includes(opt);
                   return (
-                    <label key={opt} className="inline-flex items-center gap-1.5 text-xs">
+                    <label key={opt} className="inline-flex items-center gap-1.5 text-xs text-foreground">
                       <input
                         type="checkbox"
                         disabled={disabled}
                         checked={checked}
+                        className="rounded border-input accent-primary"
                         onChange={(e) => {
                           const next = e.target.checked
                             ? [...selected, opt]
@@ -123,9 +125,8 @@ export function CustomFieldInputs({
           return (
             <div key={def.id} className="space-y-1">
               {label}
-              <Input
+              <DatePicker
                 id={`cf-${def.field_key}`}
-                type="date"
                 disabled={disabled}
                 value={typeof val === "string" ? val : ""}
                 onChange={(e) => onChange(def.field_key, e.target.value || null)}

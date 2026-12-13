@@ -34,7 +34,7 @@ export function StatusDistributionCard({ items }: { items: StatusDistributionIte
                   cy="70"
                   r={radius}
                   fill="none"
-                  stroke="#f1f5f9"
+                  className="stroke-muted"
                   strokeWidth="18"
                 />
                 {items.map((item) => {
@@ -60,7 +60,7 @@ export function StatusDistributionCard({ items }: { items: StatusDistributionIte
                 })}
               </svg>
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-xl font-bold text-slate-900">{total}</span>
+                <span className="text-xl font-bold tabular-nums text-foreground">{total}</span>
                 <span className="text-[10px] uppercase tracking-wider text-muted-foreground">Issues</span>
               </div>
             </div>
@@ -69,21 +69,21 @@ export function StatusDistributionCard({ items }: { items: StatusDistributionIte
               {items.map((item) => (
                 <div key={`${item.status_key}-${item.category}`} className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 font-medium text-slate-800">
+                    <span className="flex items-center gap-2 font-medium text-foreground">
                       <span
                         className="inline-block h-2.5 w-2.5 rounded-full"
                         style={{ backgroundColor: item.color || "#64748b" }}
                       />
                       {item.status_name}
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
+                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                         {item.category}
                       </span>
                     </span>
-                    <span className="font-mono text-slate-700">
+                    <span className="font-mono text-muted-foreground">
                       {item.count} ({item.percent}%)
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                     <div
                       className="h-full rounded-full"
                       style={{
@@ -125,18 +125,18 @@ export function PriorityDistributionCard({ items }: { items: PriorityDistributio
               return (
                 <div key={item.priority} className="space-y-1">
                   <div className="flex items-center justify-between">
-                    <span className="flex items-center gap-2 font-medium text-slate-800">
+                    <span className="flex items-center gap-2 font-medium text-foreground">
                       <span
                         className="inline-block h-2.5 w-2.5 rounded-xs"
                         style={{ backgroundColor: color }}
                       />
                       {item.priority}
                     </span>
-                    <span className="font-mono text-slate-600">
+                    <span className="font-mono text-muted-foreground">
                       {item.open_count} open · {item.done_count} done ({item.percent}%)
                     </span>
                   </div>
-                  <div className="flex h-2.5 w-full overflow-hidden rounded bg-slate-100">
+                  <div className="flex h-2.5 w-full overflow-hidden rounded bg-muted">
                     {openW > 0 && (
                       <div
                         className="h-full"

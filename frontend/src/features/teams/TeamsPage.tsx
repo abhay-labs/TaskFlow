@@ -105,7 +105,7 @@ export function TeamsPage() {
               <select
                 value={leadId}
                 onChange={(e) => setLeadId(e.target.value)}
-                className="h-9 rounded-md border border-input bg-background px-2.5 text-sm"
+                className="h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
               >
                 <option value="">Assign Team Lead (optional)</option>
                 {eligibleMembers.map((m) => (
@@ -148,7 +148,7 @@ export function TeamsPage() {
                 </CardHeader>
                 <CardContent className="space-y-2 text-sm text-muted-foreground">
                   <p className="line-clamp-2">{t.description || "No description provided."}</p>
-                  <p className="text-xs font-medium text-slate-700">{t.member_count} members</p>
+                  <p className="text-xs font-medium text-foreground">{t.member_count} members</p>
                 </CardContent>
               </Card>
             </Link>

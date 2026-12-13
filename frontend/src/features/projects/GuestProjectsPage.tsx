@@ -4,6 +4,8 @@ import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState, PageHeader } from "@/components/ui/feedback";
+import { CardSkeleton } from "@/components/ui/skeleton";
 import { taskflowApi } from "@/services/taskflow-api";
 
 export function GuestProjectsPage() {
@@ -14,15 +16,13 @@ export function GuestProjectsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Shared Projects</h1>
-        <p className="text-sm text-muted-foreground">
-          Projects you have been explicitly invited to collaborate on.
-        </p>
-      </div>
+      <PageHeader
+        title="Shared Projects"
+        description="Projects you have been explicitly invited to collaborate on."
+      />
 
-      <Card className="border-amber-200 bg-amber-50/50">
-        <CardContent className="flex items-start gap-3 py-4 text-sm text-amber-900">
+      <Card className="border-amber-200 bg-amber-50/60 dark:border-amber-800/70 dark:bg-amber-950/35">
+        <CardContent className="flex items-start gap-3 py-4 text-sm text-amber-900 dark:text-amber-200">
           <Lock className="mt-0.5 h-4 w-4 shrink-0" />
           <p>
             <strong>External Guest Scope:</strong> Organization directories, teams, audit logs,
@@ -33,23 +33,24 @@ export function GuestProjectsPage() {
       </Card>
 
       {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading assigned projects...</p>
+        <CardSkeleton count={2} />
       ) : projects.length === 0 ? (
-        <Card>
-          <CardContent className="py-8 text-center text-sm text-muted-foreground">
-            You do not have any assigned projects yet.
-          </CardContent>
-        </Card>
+        <EmptyState
+          title="No assigned projects yet"
+          description="Ask a project lead or administrator to invite your email to a shared project."
+        />
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {projects.map((p) => (
             <Card key={p.id}>
               <CardHeader className="pb-2">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <CardTitle className="flex items-center gap-2 text-base">
                     <FolderKanban className="h-4 w-4 text-primary" />
-                    <span className="font-mono text-xs text-primary">{p.key}</span>
-                    {p.name}
+                    <span className="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-xs text-primary">
+                      {p.key}
+                    </span>
+                    <span className="truncate">{p.name}</span>
                   </CardTitle>
                   <Badge variant="secondary">{p.my_project_role}</Badge>
                 </div>

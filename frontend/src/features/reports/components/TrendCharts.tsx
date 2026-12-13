@@ -36,11 +36,11 @@ export function CreatedVsResolvedChartCard({
       <CardHeader className="flex flex-row items-center justify-between pb-2">
         <CardTitle className="text-base">{title}</CardTitle>
         <div className="flex items-center gap-3 text-xs">
-          <span className="flex items-center gap-1 text-sky-700">
+          <span className="flex items-center gap-1 text-sky-700 dark:text-sky-400">
             <span className="inline-block h-2.5 w-2.5 rounded-xs bg-sky-500" />
             Created ({totalCreated})
           </span>
-          <span className="flex items-center gap-1 text-emerald-700">
+          <span className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
             <span className="inline-block h-2.5 w-2.5 rounded-xs bg-emerald-500" />
             Resolved ({totalResolved})
           </span>
@@ -57,8 +57,8 @@ export function CreatedVsResolvedChartCard({
                 const val = Math.round(maxVal * ratio);
                 return (
                   <g key={ratio}>
-                    <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" fill="#64748b">
+                    <line x1={padL} y1={y} x2={width - padR} y2={y} className="stroke-border" strokeDasharray="3 3" />
+                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" className="fill-muted-foreground">
                       {val}
                     </text>
                   </g>
@@ -97,7 +97,7 @@ export function CreatedVsResolvedChartCard({
                       <title>{`${pt.label}: Resolved ${pt.resolved_count}`}</title>
                     </rect>
                     {showTick && (
-                      <text x={cx} y={height - 8} textAnchor="middle" fontSize="9" fill="#64748b">
+                      <text x={cx} y={height - 8} textAnchor="middle" fontSize="9" className="fill-muted-foreground">
                         {pt.label.slice(5)}
                       </text>
                     )}
@@ -135,16 +135,16 @@ export function SprintVelocityChartCard({ report }: { report: SprintVelocityRepo
         <div>
           <CardTitle className="text-base">Sprint Velocity ({report.board_name})</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Avg Velocity: <span className="font-semibold text-slate-900">{report.average_velocity_points} pts</span> ·{" "}
+            Avg Velocity: <span className="font-semibold text-foreground">{report.average_velocity_points} pts</span> ·{" "}
             {report.average_velocity_issues} issues across {report.completed_sprints_count} completed sprints
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">
-          <span className="flex items-center gap-1 text-slate-600">
-            <span className="inline-block h-2.5 w-2.5 rounded-xs bg-slate-300" /> Committed
+          <span className="flex items-center gap-1 text-muted-foreground">
+            <span className="inline-block h-2.5 w-2.5 rounded-xs bg-slate-400 dark:bg-slate-600" /> Committed
           </span>
-          <span className="flex items-center gap-1 text-indigo-700">
-            <span className="inline-block h-2.5 w-2.5 rounded-xs bg-indigo-600" /> Completed
+          <span className="flex items-center gap-1 text-primary">
+            <span className="inline-block h-2.5 w-2.5 rounded-xs bg-primary" /> Completed
           </span>
         </div>
       </CardHeader>
@@ -160,8 +160,8 @@ export function SprintVelocityChartCard({ report }: { report: SprintVelocityRepo
                 const y = padT + plotH - r * plotH;
                 return (
                   <g key={r}>
-                    <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" fill="#64748b">
+                    <line x1={padL} y1={y} x2={width - padR} y2={y} className="stroke-border" strokeDasharray="3 3" />
+                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" className="fill-muted-foreground">
                       {Math.round(maxPts * r)}
                     </text>
                   </g>
@@ -194,7 +194,7 @@ export function SprintVelocityChartCard({ report }: { report: SprintVelocityRepo
                     >
                       <title>{`${sp.sprint_name}: Completed ${sp.completed_points} pts (${sp.completed_issues} issues)`}</title>
                     </rect>
-                    <text x={cx} y={height - 10} textAnchor="middle" fontSize="10" fill="#475569">
+                    <text x={cx} y={height - 10} textAnchor="middle" fontSize="10" className="fill-muted-foreground">
                       {sp.sprint_name.length > 14 ? `${sp.sprint_name.slice(0, 12)}…` : sp.sprint_name}
                     </text>
                   </g>
@@ -241,14 +241,14 @@ export function SprintBurndownChartCard({ report }: { report: SprintBurndownRepo
           <CardTitle className="text-base">Sprint Burndown ({report.sprint_name})</CardTitle>
           <p className="text-xs text-muted-foreground">
             Initial: {report.initial_points} pts ({report.initial_issues} issues) · Remaining:{" "}
-            <span className="font-semibold text-slate-900">{report.remaining_points} pts</span>
+            <span className="font-semibold text-foreground">{report.remaining_points} pts</span>
           </p>
         </div>
         <div className="flex items-center gap-3 text-xs">
-          <span className="flex items-center gap-1 text-slate-500">
+          <span className="flex items-center gap-1 text-muted-foreground">
             <span className="inline-block h-0.5 w-4 border-t-2 border-dashed border-slate-400" /> Ideal
           </span>
-          <span className="flex items-center gap-1 text-rose-700">
+          <span className="flex items-center gap-1 text-rose-700 dark:text-rose-400">
             <span className="inline-block h-0.5 w-4 bg-rose-600" /> Actual Remaining
           </span>
         </div>
@@ -267,8 +267,8 @@ export function SprintBurndownChartCard({ report }: { report: SprintBurndownRepo
                 const y = padT + plotH - r * plotH;
                 return (
                   <g key={r}>
-                    <line x1={padL} y1={y} x2={width - padR} y2={y} stroke="#e2e8f0" strokeDasharray="3 3" />
-                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" fill="#64748b">
+                    <line x1={padL} y1={y} x2={width - padR} y2={y} className="stroke-border" strokeDasharray="3 3" />
+                    <text x={padL - 6} y={y + 3} textAnchor="end" fontSize="10" className="fill-muted-foreground">
                       {Math.round(maxVal * r)}
                     </text>
                   </g>
@@ -288,7 +288,7 @@ export function SprintBurndownChartCard({ report }: { report: SprintBurndownRepo
                 const showTick =
                   pts.length <= 8 || idx === 0 || idx === pts.length - 1 || idx % Math.ceil(pts.length / 6) === 0;
                 return showTick ? (
-                  <text key={pt.day} x={toX(idx)} y={height - 8} textAnchor="middle" fontSize="9" fill="#64748b">
+                  <text key={pt.day} x={toX(idx)} y={height - 8} textAnchor="middle" fontSize="9" className="fill-muted-foreground">
                     {pt.day.slice(5)}
                   </text>
                 ) : null;
@@ -316,28 +316,28 @@ export function CycleLeadTimePanel({ report }: { report: CycleLeadTimeReport }) 
             <CardTitle className="text-base">Cycle Time (In Progress → Done)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
-            <div className="grid grid-cols-4 gap-2 rounded-md bg-slate-50 p-2.5 text-center">
+            <div className="grid grid-cols-4 gap-2 rounded-lg bg-muted/60 p-2.5 text-center">
               <div>
                 <p className="text-muted-foreground">Avg</p>
-                <p className="font-semibold">{report.cycle_time.avg_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.cycle_time.avg_hours ?? "—"}h</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Median</p>
-                <p className="font-semibold">{report.cycle_time.median_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.cycle_time.median_hours ?? "—"}h</p>
               </div>
               <div>
                 <p className="text-muted-foreground">P85</p>
-                <p className="font-semibold">{report.cycle_time.p85_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.cycle_time.p85_hours ?? "—"}h</p>
               </div>
               <div>
                 <p className="text-muted-foreground">P95</p>
-                <p className="font-semibold">{report.cycle_time.p95_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.cycle_time.p95_hours ?? "—"}h</p>
               </div>
             </div>
             {report.cycle_histogram.map((b) => (
               <div key={b.label} className="flex items-center gap-2">
-                <span className="w-20 text-slate-600">{b.label}</span>
-                <div className="h-2.5 flex-1 overflow-hidden rounded bg-slate-100">
+                <span className="w-20 text-muted-foreground">{b.label}</span>
+                <div className="h-2.5 flex-1 overflow-hidden rounded bg-muted">
                   <div
                     className="h-full rounded bg-sky-500"
                     style={{ width: `${(b.count / maxHist) * 100}%` }}
@@ -359,28 +359,28 @@ export function CycleLeadTimePanel({ report }: { report: CycleLeadTimeReport }) 
             <CardTitle className="text-base">Lead Time (Created → Done)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-3 text-xs">
-            <div className="grid grid-cols-4 gap-2 rounded-md bg-slate-50 p-2.5 text-center">
+            <div className="grid grid-cols-4 gap-2 rounded-lg bg-muted/60 p-2.5 text-center">
               <div>
                 <p className="text-muted-foreground">Avg</p>
-                <p className="font-semibold">{report.lead_time.avg_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.lead_time.avg_hours ?? "—"}h</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Median</p>
-                <p className="font-semibold">{report.lead_time.median_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.lead_time.median_hours ?? "—"}h</p>
               </div>
               <div>
                 <p className="text-muted-foreground">P85</p>
-                <p className="font-semibold">{report.lead_time.p85_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.lead_time.p85_hours ?? "—"}h</p>
               </div>
               <div>
                 <p className="text-muted-foreground">P95</p>
-                <p className="font-semibold">{report.lead_time.p95_hours ?? "—"}h</p>
+                <p className="font-semibold tabular-nums text-foreground">{report.lead_time.p95_hours ?? "—"}h</p>
               </div>
             </div>
             {report.lead_histogram.map((b) => (
               <div key={b.label} className="flex items-center gap-2">
-                <span className="w-20 text-slate-600">{b.label}</span>
-                <div className="h-2.5 flex-1 overflow-hidden rounded bg-slate-100">
+                <span className="w-20 text-muted-foreground">{b.label}</span>
+                <div className="h-2.5 flex-1 overflow-hidden rounded bg-muted">
                   <div
                     className="h-full rounded bg-indigo-500"
                     style={{ width: `${(b.count / maxHist) * 100}%` }}
@@ -420,7 +420,7 @@ export function CycleLeadTimePanel({ report }: { report: CycleLeadTimeReport }) 
                   {report.recent_issues.map((row) => (
                     <tr key={row.issue_id}>
                       <td className="py-2 pr-3 font-mono font-semibold text-primary">{row.issue_key}</td>
-                      <td className="max-w-xs truncate py-2 pr-3 text-slate-800">{row.summary}</td>
+                      <td className="max-w-xs truncate py-2 pr-3 text-foreground">{row.summary}</td>
                       <td className="py-2 pr-3">{row.priority}</td>
                       <td className="py-2 pr-3 font-mono">
                         {row.cycle_time_hours !== null ? `${row.cycle_time_hours}h` : "—"}
