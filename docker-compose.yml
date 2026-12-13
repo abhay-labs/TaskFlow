@@ -1,22 +1,59 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    build:
+      context: ./infra/postgres
+      dockerfile: Dockerfile
+    image: taskflow-postgres:16-walg
     container_name: taskflow_postgres
     profiles: ["core"]
     restart: unless-stopped
-    command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=50"]
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "max_connections=50"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "archive_mode=${PG_ARCHIVE_MODE:-off}"
+      - "-c"
+      - "archive_timeout=${PG_ARCHIVE_TIMEOUT:-300}"
+      - "-c"
+      - "wal_compression=zstd"
+      - "-c"
+      - "archive_command=/usr/local/bin/pg-wal-archive.sh %p %f"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-taskflow_migrator}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskflow_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-taskflow}
+      PG_BACKUP_USER: ${PG_BACKUP_USER:-taskflow_backup}
+      PG_BACKUP_PASSWORD: ${PG_BACKUP_PASSWORD:-taskflow_backup_dev_password}
+      PG_BASEBACKUP_SCHEDULER: ${PG_BASEBACKUP_SCHEDULER:-true}
+      PG_BASEBACKUP_CRON: ${PG_BASEBACKUP_CRON:-0 2 * * *}
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-false}
+      WALG_S3_PREFIX: ${WALG_S3_PREFIX:-}
+      WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
+      WALG_LIBSODIUM_KEY_TRANSFORM: ${WALG_LIBSODIUM_KEY_TRANSFORM:-base64}
+      WALG_COMPRESSION_METHOD: ${WALG_COMPRESSION_METHOD:-zstd}
+      WALG_UPLOAD_CONCURRENCY: "2"
+      AWS_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      AWS_REGION: ${BACKUP_S3_REGION:-us-east-1}
+      AWS_S3_FORCE_PATH_STYLE: "true"
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      HTTPS_PROXY: ${BACKUP_PROXY_URL:-}
+      HTTP_PROXY: ${BACKUP_PROXY_URL:-}
+      NO_PROXY: localhost,127.0.0.1,postgres,minio,redis
     ports:
       - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - taskflow_pgdata:/var/lib/postgresql/data
+      - taskflow_wal_status:/var/lib/postgresql/wal-status
       - ./infra/postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
     networks:
       - taskflow_internal
-    mem_limit: 384m
+    mem_limit: ${PG_MEM_LIMIT:-384m}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-taskflow_migrator} -d ${POSTGRES_DB:-taskflow}"]
       interval: 5s
@@ -24,7 +61,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: taskflow_redis
     profiles: ["core"]
     restart: unless-stopped
@@ -43,7 +80,7 @@ services:
       retries: 10
 
   minio:
-    image: pgsty/minio:latest
+    image: pgsty/minio@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: taskflow_minio
     profiles: ["core"]
     restart: unless-stopped
@@ -66,7 +103,7 @@ services:
       retries: 10
 
   minio_init:
-    image: pgsty/mc:latest
+    image: pgsty/mc@sha256:a06865b0188e26e91e710f38ade6025c71de209a90035607822f1518f949e6b9
     container_name: taskflow_minio_init
     profiles: ["core"]
     networks:
@@ -78,6 +115,16 @@ services:
       /bin/sh -c "
       mc alias set local http://minio:9000 ${STORAGE_ACCESS_KEY:-taskflow_minio} ${STORAGE_SECRET_KEY:-taskflow_minio_secret};
       mc mb -p local/${STORAGE_BUCKET:-taskflow-attachments} || true;
+      mc version enable local/${STORAGE_BUCKET:-taskflow-attachments} || true;
+      mc ilm rule add --noncurrent-expire-days ${BACKUP_NONCURRENT_RETENTION_DAYS:-35} --expire-delete-marker local/${STORAGE_BUCKET:-taskflow-attachments} || true;
+      printf '%s\n' '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\",\"s3:ListBucketVersions\",\"s3:GetBucketVersioning\",\"s3:GetBucketLocation\"],\"Resource\":[\"arn:aws:s3:::${STORAGE_BUCKET:-taskflow-attachments}\"]},{\"Effect\":\"Allow\",\"Action\":[\"s3:GetObject\",\"s3:GetObjectVersion\"],\"Resource\":[\"arn:aws:s3:::${STORAGE_BUCKET:-taskflow-attachments}/*\"]}]}' > /tmp/minio-ro-backup.json;
+      mc admin user add local ${MINIO_BACKUP_USER:-taskflow_minio_backup} ${MINIO_BACKUP_PASSWORD:-taskflow_minio_backup_dev_password} || true;
+      mc admin policy create local taskflow-minio-backup-ro /tmp/minio-ro-backup.json || true;
+      mc admin policy attach local taskflow-minio-backup-ro --user ${MINIO_BACKUP_USER:-taskflow_minio_backup} || true;
+      printf '%s\n' '{\"Version\":\"2012-10-17\",\"Statement\":[{\"Effect\":\"Allow\",\"Action\":[\"s3:ListBucket\",\"s3:GetBucketLocation\"],\"Resource\":[\"arn:aws:s3:::${STORAGE_BUCKET:-taskflow-attachments}\"]},{\"Effect\":\"Allow\",\"Action\":[\"s3:PutObject\",\"s3:GetObject\",\"s3:DeleteObject\"],\"Resource\":[\"arn:aws:s3:::${STORAGE_BUCKET:-taskflow-attachments}/*\"]},{\"Effect\":\"Deny\",\"Action\":[\"s3:DeleteObjectVersion\",\"s3:DeleteObjectVersionTagging\",\"s3:BypassGovernanceRetention\",\"s3:PutBucketVersioning\"],\"Resource\":[\"arn:aws:s3:::${STORAGE_BUCKET:-taskflow-attachments}\",\"arn:aws:s3:::${STORAGE_BUCKET:-taskflow-attachments}/*\"]}]}' > /tmp/minio-app-rw.json;
+      mc admin user add local ${MINIO_APP_USER:-taskflow_minio_app} ${MINIO_APP_PASSWORD:-taskflow_minio_app_dev_password} || true;
+      mc admin policy create local taskflow-app-object-rw /tmp/minio-app-rw.json || true;
+      mc admin policy attach local taskflow-app-object-rw --user ${MINIO_APP_USER:-taskflow_minio_app} || true;
       exit 0;
       "
 
@@ -180,7 +227,7 @@ services:
 
   # Optional Observability profile (15-day retention + SMTP Alertmanager + Grafana)
   prometheus:
-    image: prom/prometheus:v2.55.0
+    image: prom/prometheus@sha256:378f4e03703557d1c6419e6caccf922f96e6d88a530f7431d66a4c4f4b1000fe
     container_name: taskflow_prometheus
     profiles: ["monitoring"]
     command:
@@ -241,13 +288,112 @@ services:
       redis:
         condition: service_healthy
 
+  # Optional Backup Egress Proxy & Encrypted Scheduler Profile (P0-C)
+  s3_egress_proxy:
+    build:
+      context: ./infra/s3-proxy
+      dockerfile: Dockerfile
+    container_name: taskflow_s3_egress_proxy
+    profiles: ["backup"]
+    restart: unless-stopped
+    environment:
+      BACKUP_S3_ALLOW_HOSTS: ${BACKUP_S3_ALLOW_HOSTS:-minio}
+      BACKUP_S3_ALLOW_PORTS: ${BACKUP_S3_ALLOW_PORTS:-9000,443}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 32m
+    networks:
+      - taskflow_internal
+      - taskflow_backup_egress
+
+  backup_runner:
+    build:
+      context: ./infra/backup
+      dockerfile: Dockerfile
+    container_name: taskflow_backup_runner
+    profiles: ["backup"]
+    restart: unless-stopped
+    command: ["/opt/taskflow-backup/scripts/entrypoint-scheduler.sh"]
+    environment:
+      BACKUP_ENABLED: ${BACKUP_ENABLED:-true}
+      PG_BACKUP_DB_URL: postgresql://${PG_BACKUP_USER:-taskflow_backup}:${PG_BACKUP_PASSWORD:-taskflow_backup_dev_password}@postgres:5432/${POSTGRES_DB:-taskflow}
+      WALG_S3_PREFIX: ${WALG_S3_PREFIX:-}
+      WALG_LIBSODIUM_KEY: ${WALG_LIBSODIUM_KEY:-}
+      WALG_LIBSODIUM_KEY_TRANSFORM: ${WALG_LIBSODIUM_KEY_TRANSFORM:-base64}
+      MINIO_SOURCE_ENDPOINT: http://minio:9000
+      MINIO_SOURCE_BUCKET: ${STORAGE_BUCKET:-taskflow-attachments}
+      MINIO_BACKUP_USER: ${MINIO_BACKUP_USER:-taskflow_minio_backup}
+      MINIO_BACKUP_PASSWORD: ${MINIO_BACKUP_PASSWORD:-taskflow_minio_backup_dev_password}
+      RESTIC_REPOSITORY: ${RESTIC_REPOSITORY:-}
+      RESTIC_PASSWORD: ${RESTIC_PASSWORD:-}
+      BACKUP_AGE_PUBLIC_KEY: ${BACKUP_AGE_PUBLIC_KEY:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-taskflow-backups}
+      BACKUP_S3_REGION: ${BACKUP_S3_REGION:-us-east-1}
+      AWS_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      AWS_REGION: ${BACKUP_S3_REGION:-us-east-1}
+      AWS_S3_FORCE_PATH_STYLE: "true"
+      BACKUP_S3_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY:-}
+      BACKUP_S3_SECRET_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_VERIFIER_S3_ACCESS_KEY: ${BACKUP_VERIFIER_S3_ACCESS_KEY:-}
+      BACKUP_VERIFIER_S3_SECRET_KEY: ${BACKUP_VERIFIER_S3_SECRET_KEY:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY:-}
+      BACKUP_OBJECT_LOCK_DAYS: ${BACKUP_OBJECT_LOCK_DAYS:-14}
+      BACKUP_OBJECT_LOCK_MODE: ${BACKUP_OBJECT_LOCK_MODE:-COMPLIANCE}
+      BACKUP_REQUIRE_OBJECT_LOCK: ${BACKUP_REQUIRE_OBJECT_LOCK:-false}
+      TMPDIR: /var/lib/taskflow-backup/staging
+      BACKUP_STAGING_DIR: /var/lib/taskflow-backup/staging
+      BACKUP_STAGING_MIN_FREE_MB: ${BACKUP_STAGING_MIN_FREE_MB:-128}
+      BACKUP_STAGING_MAX_USAGE_RATIO: ${BACKUP_STAGING_MAX_USAGE_RATIO:-0.85}
+      HTTPS_PROXY: http://s3_egress_proxy:8888
+      HTTP_PROXY: http://s3_egress_proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,minio,redis,s3_egress_proxy
+      GOMEMLIMIT: 180MiB
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - taskflow_backup_staging:/var/lib/taskflow-backup/staging
+      - taskflow_backup_metrics:/var/lib/taskflow-backup/metrics
+      - taskflow_wal_status:/var/lib/postgresql/wal-status:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9189/health', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    mem_limit: 256m
+    networks:
+      - taskflow_internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      s3_egress_proxy:
+        condition: service_started
+
 volumes:
   taskflow_pgdata:
   taskflow_redisdata:
   taskflow_miniodata:
+  taskflow_wal_status:
+  taskflow_backup_staging:
+  taskflow_backup_metrics:
   taskflow_promdata:
   taskflow_grafanadata:
 
 networks:
   taskflow_internal:
+    driver: bridge
+  taskflow_backup_egress:
     driver: bridge

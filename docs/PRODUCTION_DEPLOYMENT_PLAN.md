@@ -98,3 +98,15 @@ flowchart TB
   - `502 Bad Gateway` on `/api/`: confirm `backend` is running on `taskflow_internal` and `BACKEND_UPSTREAM=backend:8000`.
   - `413 payload_too_large` below `10 MiB`: verify `NGINX_CLIENT_MAX_BODY_SIZE=12m` in frontend env; above `10 MiB`, FastAPI `MAX_UPLOAD_BYTES` is intentionally enforced.
   - Rate limit tracking proxy IP instead of client IP: confirm `PROXY_HEADERS_ENABLED=true` and `TRUSTED_PROXY_IPS` covers the Nginx/ingress subnet CIDR (`172.28.10.0/24`).
+
+## Backup & Disaster Recovery Operations (P0-C)
+- **Local Core Dev (No Cloud Required):** `docker compose up -d --build` runs with `BACKUP_ENABLED=false` and `PG_ARCHIVE_MODE=off` cleanly under `<1.4 GB` container caps.
+- **Production Backup Profile:**
+  ```bash
+  COMPOSE_PROFILES=core,backup,monitoring docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+  ```
+  - Production `STORAGE_ACCESS_KEY` must use the dedicated scoped `taskflow-app-object-rw` service account (`taskflow_minio_app`, zero `s3:DeleteObjectVersion` or `s3:BypassGovernanceRetention`).
+  - Existing PostgreSQL clusters must execute `docker exec -e PG_BACKUP_PASSWORD=... taskflow_postgres /usr/local/bin/ensure-backup-role.sh` once after upgrade so `taskflow_backup` exists before `02:00 UTC` physical base backups run.
+  - Provision host storage for `taskflow_backup_staging` (>= 2.5x attachment bucket + 35d noncurrent history) and monitor `TaskFlowBackupStagingSpaceLow`.
+  - Scheduled physical `wal-g backup-push` runs at `02:00 UTC` as OS user `postgres`; `backup_runner` runs `*/10` MinIO snapshots, `02:15 UTC` globals export, and `04:00 UTC` read-only verification using strictly separated `BACKUP_VERIFIER_S3_*` credentials; `prune_retention.sh` runs manually/separately under `taskflow-backup-maintainer` past `BACKUP_OBJECT_LOCK_DAYS` (`>= 21d > 14d`).
+  - See [BACKUP_AND_RECOVERY_PLAN.md](file:///E:/taskflow/docs/BACKUP_AND_RECOVERY_PLAN.md) for offline key escrow, RPO/RTO alerts, Redis compromise JWT rotation, and PITR runbooks.

@@ -7,6 +7,20 @@
 services:
   postgres:
     ports: !reset []
+    environment:
+      HTTPS_PROXY: http://s3_egress_proxy:8888
+      HTTP_PROXY: http://s3_egress_proxy:8888
+      NO_PROXY: localhost,127.0.0.1,postgres,minio,redis,s3_egress_proxy
+    mem_limit: 512m
+    networks: !override
+      - taskflow_data
+
+  s3_egress_proxy:
+    networks: !override
+      - taskflow_data
+      - taskflow_backup_egress
+
+  backup_runner:
     networks: !override
       - taskflow_data
 
@@ -78,3 +92,5 @@ networks:
   taskflow_data:
     driver: bridge
     internal: true
+  taskflow_backup_egress:
+    driver: bridge

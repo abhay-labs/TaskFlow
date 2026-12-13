@@ -38,3 +38,125 @@ groups:
           severity: critical
         annotations:
           summary: "TaskFlow Redis exporter unreachable"
+
+  - name: taskflow_backup_and_dr_alerts
+    rules:
+      - alert: TaskFlowPgWalLagWarn
+        expr: (time() - taskflow_pg_wal_last_success_unixtime) > 480 and taskflow_pg_wal_last_success_unixtime > 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL WAL archiving lag exceeds 8 minutes"
+
+      - alert: TaskFlowPgWalRpoBreach
+        expr: (time() - taskflow_pg_wal_last_success_unixtime) > 900 and taskflow_pg_wal_last_success_unixtime > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL RPO <= 15m target breached (WAL archive lag > 900s)"
+
+      - alert: TaskFlowPgWalArchiveErrors
+        expr: increase(taskflow_pg_wal_archive_failures_total[5m]) > 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL WAL offsite shipping errors detected"
+
+      - alert: TaskFlowPgWalDiskHigh
+        expr: taskflow_pg_wal_disk_usage_ratio >= 0.70
+        for: 2m
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL pg_wal disk utilization >= 70% (risk of WAL exhaustion)"
+
+      - alert: TaskFlowPgBaseBackupStale
+        expr: (time() - taskflow_pg_physical_basebackup_last_success_unixtime) > 93600 and taskflow_pg_physical_basebackup_last_success_unixtime > 0
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL daily encrypted physical base backup overdue (> 26h)"
+
+      - alert: TaskFlowPgBaseBackupFailed
+        expr: increase(taskflow_pg_physical_basebackup_failures_total[24h]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL physical wal-g base backup failed"
+
+      - alert: TaskFlowPgGlobalsExportStale
+        expr: (time() - taskflow_pg_globals_export_last_success_unixtime) > 93600 and taskflow_pg_globals_export_last_success_unixtime > 0
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL daily encrypted globals export overdue (> 26h)"
+
+      - alert: TaskFlowPgGlobalsExportFailed
+        expr: increase(taskflow_pg_globals_export_failures_total[24h]) > 0
+        for: 0m
+        labels:
+          severity: high
+        annotations:
+          summary: "PostgreSQL age-encrypted globals export failed"
+
+      - alert: TaskFlowBackupStagingSpaceLow
+        expr: taskflow_backup_staging_usage_ratio >= 0.85
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "Backup staging volume utilization >= 85% (risk of MinIO snapshot failure)"
+
+      - alert: TaskFlowMinioSnapshotLagWarn
+        expr: (time() - taskflow_minio_snapshot_last_success_unixtime) > 720 and taskflow_minio_snapshot_last_success_unixtime > 0
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "MinIO snapshot age exceeds 12 minutes (approaching 15m RPO)"
+
+      - alert: TaskFlowMinioRpoBreach
+        expr: (time() - taskflow_minio_snapshot_last_success_unixtime) > 900 and taskflow_minio_snapshot_last_success_unixtime > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO RPO <= 15m target breached (snapshot age > 900s)"
+
+      - alert: TaskFlowMinioConsecutiveFailures
+        expr: taskflow_minio_snapshot_consecutive_failures >= 2
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "MinIO offsite backup failed >= 2 consecutive runs"
+
+      - alert: TaskFlowMinioSnapshotSlow
+        expr: taskflow_minio_snapshot_duration_seconds > 180
+        for: 1m
+        labels:
+          severity: high
+        annotations:
+          summary: "MinIO snapshot duration exceeded 180s budget"
+
+      - alert: TaskFlowBackupVerifyFailed
+        expr: increase(taskflow_backup_verify_failures_total[24h]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Offsite backup decryption or integrity verification failed"
+
+      - alert: TaskFlowDrDrillRtoBreachOrStale
+        expr: taskflow_dr_drill_last_rto_seconds >= 1800 or (time() - taskflow_dr_drill_last_success_unixtime) > 2592000
+        for: 5m
+        labels:
+          severity: high
+        annotations:
+          summary: "DR drill RTO >= 30m or verified drill older than 30 days"
